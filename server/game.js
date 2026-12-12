@@ -3,10 +3,12 @@
 'use strict';
 const crypto = require('crypto');
 const E = require('../shared/engine.js');
+const SURVEYS = require('../public/content/surveys.js');
 
 const CODE_ALPHA = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const TEAM_COLORS = 6;
 const LANGS = ['en', 'id'];
+const RESEARCH_GROUPS = ['student', 'practitioner', 'umkm', 'other'];
 
 function newId() { return crypto.randomBytes(9).toString('base64url'); }
 function newCode() { let c = ''; for (let i = 0; i < 6; i++) c += CODE_ALPHA[crypto.randomInt(CODE_ALPHA.length)]; return c; }
@@ -37,8 +39,18 @@ function cleanSettings(raw, kind) {
   s.assign = raw.assign === 'instructor' ? 'instructor' : 'self';
   s.autoRun = raw.autoRun !== false;
   s.runOnTimeout = !!raw.runOnTimeout;
+  // Research mode (PRD Addendum B). Never in solo practice runs.
+  const r = raw.research || {};
+  const exp = Array.isArray(r.expectRounds) ? r.expectRounds : SURVEYS.expectRoundsDefault;
+  s.research = {
+    on: kind !== 'practice' && !!r.on,
+    group: RESEARCH_GROUPS.includes(r.group) ? r.group : 'student',
+    cohort: String(r.cohort || '').trim().slice(0, 80),
+    expectRounds: exp.map((x) => Math.round(+x)).filter((x, k, a) => x >= 1 && x <= s.rounds && a.indexOf(x) === k).sort((a, b) => a - b),
+  };
   return s;
 }
+const timingOf = (t) => ({ openedAt: t.openedAt || null, submittedAt: t.submittedAt || null, submittedBy: t.submittedBy || null, edits: t.draftEdits || 0 });
 
 // ---------- the manager ----------
 class Game {
@@ -49,8 +61,15 @@ class Game {
     this.markets = new Map();    // cache key -> market
     this.saveTimers = new Map();
     this.onChange = () => {};
+    this.onResearchEvent = () => {};             // (session, email, name, payload): research interaction log
+    this.decorateView = null;                     // (session, email, view): adds the player's research status
+    this.isResearcher = () => false;
+    this.engine = opts.engine || { version: E.ENGINE_VERSION, hash: '', locked: false };
+    this.allowUnlockedEngine = !!opts.allowUnlockedEngine;
     this.instructorCache = null;
   }
+  // Research data must come from the locked engine (PRD Addendum B)
+  checkResearchEngine(st) { if (st.research.on && !this.engine.locked && !this.allowUnlockedEngine) fail('engine_unlocked'); }
 
   // ----- roles -----
   async isInstructor(email) {
@@ -144,14 +163,17 @@ class Game {
   }
   async _create(user, { name, mode, settings, kind }) {
     const st = cleanSettings(settings, kind);
+    this.checkResearchEngine(st);
     let code = newCode();
     for (let i = 0; i < 20 && (await this.store.getSessionByCode(code)); i++) code = newCode();
     const s = {
       id: newId(), code, owner: user.email, ownerName: user.name, name: String(name || '').slice(0, 80), kind, mode,
       createdAt: Date.now(), updatedAt: Date.now(), settings: st, status: 'lobby', phase: 'lobby', paused: false, deadline: null, remainingMs: null,
       teams: [], players: {}, tas: {}, broadcasts: [],
-      runs: [{ id: 1, label: 'Run 1', practice: kind === 'practice', createdAt: Date.now(), fromRound: 1, rounds: [], teamRounds: [] }],
+      runs: [{ id: 1, label: 'Run 1', practice: kind === 'practice', createdAt: Date.now(), fromRound: 1, rounds: [], teamRounds: [], timing: [], teamTiming: [] }],
       activeRun: 0,
+      // The engine this session was created with; recorded for the study and shown in the research export
+      engine: { version: this.engine.version, hash: this.engine.hash, locked: this.engine.locked },
     };
     for (let t = 0; t < st.teamCount; t++) s.teams.push(this.blankTeam(t, kind === 'practice' ? (user.name || 'Practice') : null));
     this.sessions.set(s.id, s);
@@ -229,6 +251,7 @@ class Game {
     this.requireOwner(s, actor);
     if (s.status !== 'lobby') fail('game_started');
     const st = cleanSettings(settings, s.kind);
+    this.checkResearchEngine(st);
     // Grow or shrink the team list; keep teams that already have members
     while (s.teams.length < st.teamCount) s.teams.push(this.blankTeam(s.teams.length));
     while (s.teams.length > st.teamCount) {
@@ -292,7 +315,9 @@ class Game {
     const run = this.run(s);
     const prev = run.rounds[run.rounds.length - 1];
     // Teams in administration cannot act, so they count as submitted
-    s.teams.forEach((t, i) => { t.submitted = !!m.teams[i].admin; t.draft = this.initialDraft(s, prev && prev[i]); t.draftRev++; });
+    const now = Date.now();
+    s.teams.forEach((t, i) => { t.submitted = !!m.teams[i].admin; t.draft = this.initialDraft(s, prev && prev[i]); t.draftRev++;
+      t.openedAt = now; t.submittedAt = null; t.submittedBy = null; t.draftEdits = 0; });
     s.paused = false; s.remainingMs = null;
     s.deadline = this.timerMs(s) ? Date.now() + this.timerMs(s) : null;
   }
@@ -301,6 +326,7 @@ class Game {
     if (m.over) { t.phase = 'finished'; t.deadline = null; this.checkAllFinished(s); return; }
     const prev = (this.run(s).teamRounds[i] || []).slice(-1)[0];
     t.phase = 'deciding'; t.submitted = false; t.draft = this.initialDraft(s, prev); t.draftRev++;
+    t.openedAt = Date.now(); t.submittedAt = null; t.submittedBy = null; t.draftEdits = 0;
     t.deadline = this.timerMs(s) ? Date.now() + this.timerMs(s) : null;
   }
   checkAllFinished(s) { if (s.mode === 'single' && s.teams.every((t) => t.phase === 'finished')) { s.status = 'finished'; s.phase = 'finished'; } }
@@ -329,6 +355,8 @@ class Game {
       d.responses[type] = String(value).slice(0, 20);
     } else fail('bad_path');
     t.draftRev++;
+    t.draftEdits = (t.draftEdits || 0) + 1;
+    this.onResearchEvent(s, email, 'draft_edit', { path, value: path === 'targets' ? (d.primary == null ? [] : [d.primary].concat(d.secondary)) : path.startsWith('responses.') ? d.responses[path.slice(10)] : d[path] });
     return t;
   }
   setReflection(s, email, k, text) {
@@ -359,6 +387,8 @@ class Game {
       }
     }
     t.submitted = !!on;
+    t.submittedAt = on ? Date.now() : null; t.submittedBy = on ? email : null;
+    this.onResearchEvent(s, email, on ? 'submit' : 'unsubmit', { team: t.id });
     this.audit(s, email, on ? 'submit' : 'unsubmit', { team: t.id, round: this.teamState(s, i).round, draft: on ? t.draft : undefined });
     if (on && s.mode === 'single') { this.runTeamRound(s, i, email); return; }
     if (on && s.mode === 'multi' && s.settings.autoRun && s.teams.every((x) => x.submitted)) { this.runRound(s, 'auto'); return; }
@@ -372,6 +402,7 @@ class Game {
     const recs = E.simulateMarketRound(m, decs);
     const run = this.run(s);
     run.rounds.push(decs);
+    (run.timing = run.timing || [])[run.rounds.length - 1] = s.teams.map(timingOf);
     this.markets.set(`${s.id}:${s.activeRun}:m:${run.rounds.length}`, m);
     this.markets.delete(`${s.id}:${s.activeRun}:m:${run.rounds.length - 1}`);
     s.phase = m.over ? 'finished' : 'results';
@@ -387,6 +418,8 @@ class Game {
     const rec = E.simulateMarketRound(m, [dec])[0];
     const run = this.run(s);
     (run.teamRounds[i] = run.teamRounds[i] || []).push(dec);
+    run.teamTiming = run.teamTiming || [];
+    (run.teamTiming[i] = run.teamTiming[i] || [])[run.teamRounds[i].length - 1] = timingOf(s.teams[i]);
     this.markets.set(`${s.id}:${s.activeRun}:t${i}:${run.teamRounds[i].length}`, m);
     this.markets.delete(`${s.id}:${s.activeRun}:t${i}:${run.teamRounds[i].length - 1}`);
     const t = s.teams[i];
@@ -407,6 +440,7 @@ class Game {
       if (t.phase !== 'results') fail('not_results');
       if (s.paused) fail('paused');
       this.openTeamRound(s, i);
+      this.onResearchEvent(s, actor, 'round_next', { team: t.id });
     }
     this.touch(s);
   }
@@ -439,7 +473,8 @@ class Game {
     const old = this.run(s);
     k = clamp(Math.round(+k || 1), 1, s.settings.rounds);
     const nr = { id: s.runs.length + 1, label: 'Run ' + (s.runs.length + 1), practice: practice !== false, createdAt: Date.now(), fromRound: k,
-      rounds: old.rounds.slice(0, k - 1), teamRounds: (old.teamRounds || []).map((r) => (r || []).slice(0, k - 1)) };
+      rounds: old.rounds.slice(0, k - 1), teamRounds: (old.teamRounds || []).map((r) => (r || []).slice(0, k - 1)),
+      timing: (old.timing || []).slice(0, k - 1), teamTiming: (old.teamTiming || []).map((r) => (r || []).slice(0, k - 1)) };
     s.runs.push(nr);
     s.activeRun = s.runs.length - 1;
     s.status = 'running';
@@ -468,6 +503,8 @@ class Game {
   }
   async deleteSession(s, actor) {
     this.requireOwner(s, actor);
+    // Research sessions hold study data: only a researcher can delete them
+    if (s.settings.research && s.settings.research.on && !this.isResearcher(actor)) fail('research_locked');
     this.sessions.delete(s.id); this.dropMarkets(s.id);
     clearTimeout(this.saveTimers.get(s.id)); this.saveTimers.delete(s.id);
     await this.store.deleteSession(s.id);
@@ -492,7 +529,10 @@ class Game {
       run: { idx: s.activeRun, id: this.run(s).id, label: this.run(s).label, practice: this.run(s).practice, fromRound: this.run(s).fromRound },
       broadcasts: s.broadcasts.slice(-5) };
     const st = Object.assign({}, s.settings);
-    if (role !== 'owner' && role !== 'ta') { delete st.seed; delete st.competitor; delete st.regulation; delete st.funding; }
+    if (role !== 'owner' && role !== 'ta') {
+      delete st.seed; delete st.competitor; delete st.regulation; delete st.funding;
+      st.research = { on: !!(st.research && st.research.on), expectRounds: (st.research && st.research.expectRounds) || [] };
+    }
     o.settings = st;
     return o;
   }
@@ -538,7 +578,9 @@ class Game {
       v.scoredRun = this.scoredRunIndex(s);
       if (s.status !== 'lobby') v.allTeams = s.teams.map((t, i) => this.teamFull(s, i, false));
       if (role === 'owner') v.settingsFull = s.settings;
+      v.engine = Object.assign({}, s.engine || { version: 'unknown', hash: '' }, { matchesCurrent: !!(s.engine && s.engine.hash === this.engine.hash) });
     }
+    if (this.decorateView) this.decorateView(s, email, v);
     return v;
   }
   teamFull(s, i, forPlayer) {

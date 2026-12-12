@@ -9,7 +9,7 @@
 
   // ---------------- state ----------------
   const S = Object.assign(MC.S, {
-    cfg: null, me: null, isInstructor: false, isSuperAdmin: false,
+    cfg: null, me: null, isInstructor: false, isSuperAdmin: false, isResearcher: false,
     route: { name: 'home' }, view: null, sessions: [], socket: null, connected: false,
     ui: { tab: 'targeting', staffTab: 'live', briefStep: 0, eventAck: {}, debriefTeam: null, compare: [null, null], setup: null, setupFor: null, joinErr: '', admin: null, aboutBack: null, confirm: null },
     clockOffset: 0,
@@ -48,6 +48,7 @@
     if (h === 'about') return { name: 'about' };
     if (h === 'new') return { name: 'setup' };
     if (h === 'admin') return { name: 'admin' };
+    if (h === 'research') return { name: 'research' };
     return { name: 'home' };
   }
   MC.go = function (hash) { if (location.hash !== hash) location.hash = hash; else onRoute(); };
@@ -69,6 +70,7 @@
       if (S.view && r.name !== 'about') { MC.emit('session:leave'); S.view = null; }
       if (r.name === 'home') loadSessions();
       if (r.name === 'admin') loadAdmin();
+      if (r.name === 'research') { S.ui.research = null; MC.loadResearch(); }
       render();
     }
     if (r.name !== 'about') S.ui.lastHash = location.hash || '#/';
@@ -149,6 +151,7 @@
 
   // ---------------- language ----------------
   async function setLang(l) {
+    if (l !== MC.lang && MC.rlog) MC.rlog('lang', { to: l });
     MC.setLang(l); storeLang(l);
     if (S.me) api('/api/me/lang', { lang: l }).catch(() => {});
     if (S.route.name === 'home' && !S.me) renderGoogleButton();
@@ -172,6 +175,8 @@
       ${S.ui.menuOpen && S.me ? `<div class="menu no-print" role="menu"><div class="small muted">${esc(S.me.name)} · ${esc(S.me.email)}</div>
         <a class="btn ghost small" href="#/" role="menuitem">${esc(t('nav.home'))}</a>
         ${S.isSuperAdmin ? `<a class="btn ghost small" href="#admin" role="menuitem">${esc(t('nav.admin'))}</a>` : ''}
+        ${S.isResearcher ? `<a class="btn ghost small" href="#research" role="menuitem">${esc(t('nav.research'))}</a>` : ''}
+        ${S.route.name === 'session' && v && v.research && v.research.on ? `<button class="btn ghost small" data-act="r-panel-open" role="menuitem">${esc(t('nav.researchMe'))}</button>` : ''}
         <button class="btn ghost small" data-act="signout" role="menuitem">${esc(t('nav.signout'))}</button></div>` : ''}`;
   };
 
@@ -185,6 +190,7 @@
     else if (!S.me) html = renderSignIn();
     else if (S.route.name === 'setup') html = renderSetup();
     else if (S.route.name === 'admin') html = renderAdmin();
+    else if (S.route.name === 'research') html = MC.renderResearcher();
     else if (S.route.name === 'session') html = S.view ? (S.view.role === 'player' ? MC.renderPlayer() : MC.renderStaff()) : MC.topbar() + `<main class="wrap"><p class="muted">${esc(t('common.loading'))}</p></main>`;
     else html = renderHome();
     app.innerHTML = html;
@@ -231,7 +237,7 @@
   }
   async function afterSignIn() {
     const me = await api('/api/me');
-    S.me = me.user; S.isInstructor = me.isInstructor; S.isSuperAdmin = me.isSuperAdmin;
+    S.me = me.user; S.isInstructor = me.isInstructor; S.isSuperAdmin = me.isSuperAdmin; S.isResearcher = !!me.isResearcher;
     if (me.lang && !storedLang()) MC.setLang(me.lang);
     else if (S.me) api('/api/me/lang', { lang: MC.lang }).catch(() => {});
     if (S.me) connect();
@@ -279,7 +285,8 @@
   // ---------------- instructor setup ----------------
   function setupDefaults() {
     const d = JSON.parse(JSON.stringify(E.DEFAULT_SETTINGS));
-    return Object.assign(d, { seed: Math.floor(Math.random() * 65536), lang: MC.lang, teamCount: 4, assign: 'self', autoRun: true, runOnTimeout: false, name: '', mode: 'multi' });
+    return Object.assign(d, { seed: Math.floor(Math.random() * 65536), lang: MC.lang, teamCount: 4, assign: 'self', autoRun: true, runOnTimeout: false, name: '', mode: 'multi',
+      research: { on: false, group: 'student', cohort: '', expectRounds: ((window.SURVEYS || {}).expectRoundsDefault || [1, 4, 7]).slice() } });
   }
   MC.openSetup = function (fromSession) {
     if (fromSession) { S.ui.setup = Object.assign(JSON.parse(JSON.stringify(S.view.settingsFull)), { name: S.view.session.name, mode: S.view.session.mode }); S.ui.setupFor = S.view.session.id; }
@@ -349,6 +356,7 @@
             <div class="field"><label for="st-q0">${esc(t('setup.q0'))}</label><input class="input mono" id="st-q0" type="number" min="0" max="0.9" step="0.01" data-set="q0" value="${s.q0 || ''}" placeholder="${P.q0}" style="max-width:120px"></div>
           </div>
         </div>
+        ${MC.researchSetupCard(s)}
       </div>
       <div class="row"><div class="spacer"></div>${editing ? `<button class="btn" data-act="setup-cancel">${esc(t('common.cancel'))}</button>` : `<a class="btn" href="#/">${esc(t('common.cancel'))}</a>`}
         <button class="btn primary" data-act="${editing ? 'setup-save' : 'setup-create'}">${esc(editing ? t('setup.save') : t('setup.create'))}</button></div>`;
@@ -394,7 +402,9 @@
       case 'setup-save': { const s = S.ui.setup; const r = await MC.act('ins:settings', { settings: s, name: s.name }, t('setup.saved')); if (r.ok) { S.ui.setupFor = null; S.ui.setup = null; S.ui.staffTab = 'lobby'; render(); } return; }
       case 'setup-cancel': S.ui.setupFor = null; S.ui.setup = null; S.ui.staffTab = 'lobby'; render(); return;
       case 'admin-remove': { const r = await MC.emit('admin:instructor:remove', { email: el.dataset.email }); if (r.ok) { S.ui.admin.instructors = r.instructors; render(); } return; }
-      default: if (MC.onAct) MC.onAct(a, el, e);
+      default:
+        if (MC.onResearchAct && (await MC.onResearchAct(a, el))) return;
+        if (MC.onAct) MC.onAct(a, el, e);
     }
   });
   document.addEventListener('change', (e) => {
@@ -402,7 +412,7 @@
     if (el.dataset.set && S.ui.setup) {
       let v = el.type === 'checkbox' ? el.checked : el.value;
       const k = el.dataset.set;
-      if (el.type !== 'checkbox' && !['name', 'lang', 'funding.mode'].includes(k)) v = +v || 0;
+      if (el.type !== 'checkbox' && !['name', 'lang', 'funding.mode', 'research.group', 'research.cohort'].includes(k)) v = +v || 0;
       if (k === 'seed') v = MC.clamp(Math.round(v), 0, 65535);
       setPath(S.ui.setup, k, v);
       const R = S.ui.setup.rounds;
@@ -439,7 +449,7 @@
     try { S.cfg = await api('/api/config'); } catch (e) { S.cfg = { googleClientId: '', devLogin: false }; }
     try {
       const me = await api('/api/me');
-      if (me.user) { S.me = me.user; S.isInstructor = me.isInstructor; S.isSuperAdmin = me.isSuperAdmin; if (me.lang && !storedLang()) MC.setLang(me.lang); connect(); }
+      if (me.user) { S.me = me.user; S.isInstructor = me.isInstructor; S.isSuperAdmin = me.isSuperAdmin; S.isResearcher = !!me.isResearcher; if (me.lang && !storedLang()) MC.setLang(me.lang); connect(); }
     } catch (e) { /* signed out */ }
     onRoute();
   }

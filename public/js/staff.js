@@ -67,7 +67,8 @@
         <div class="row"><span class="pill ${s.status === 'running' ? 'teal' : ''}">${esc(roundTxt)}</span>
           ${s.paused ? `<span class="pill danger">${esc(t('timer.paused'))}</span>` : ''}
           ${ms != null ? `<span class="pill" id="timer">${esc(MC.timerText(ms))}</span>` : ''}
-          ${s.run && s.run.practice ? `<span class="pill gold">${esc(t('runs.practiceTag'))}</span>` : ''}</div></div>
+          ${s.run && s.run.practice ? `<span class="pill gold">${esc(t('runs.practiceTag'))}</span>` : ''}
+          ${s.settings.research && s.settings.research.on ? `<span class="pill teal" title="${esc(t('staff.researchTip'))}">${esc(t('staff.researchOn'))}</span>` : ''}</div></div>
       <div class="codechip"><span class="small">${esc(t('staff.code'))}</span><b class="mono">${esc(MC.fmtCode(s.code))}</b><button class="btn ghost small" data-act="copy-code">${esc(t('common.copy'))}</button></div>
       <div class="row controls">${controls}</div>
     </div>`;
@@ -228,6 +229,7 @@
           <label class="check"><input type="checkbox" id="rw-practice" data-rwpractice="1" ${S.ui.rewindPractice === false ? '' : 'checked'}><span>${esc(t('runs.asPractice'))}</span></label>
           <button class="btn" type="submit">${esc(S.ui.confirm === 'rewind' ? t('runs.rewindConfirm') : t('runs.rewind'))}</button></div></form>` : ''}
       <div class="card stack"><h3>${esc(t('export.title'))}</h3><p class="small muted">${esc(t('export.classBody'))}</p>
+        ${v.engine ? `<p class="small muted mono">${esc(t('runs.engine', { v: v.engine.version, h: String(v.engine.hash || '').slice(0, 12) }))}</p>${v.engine.matchesCurrent ? '' : `<p class="note warn small">${esc(t('runs.engineDiffers'))}</p>`}` : ''}
         <div class="row"><a class="btn glow" href="/api/sessions/${esc(s.id)}/export.csv?lang=${MC.lang}">${esc(t('export.csv'))}</a>
         ${isOwner() ? `<a class="btn" href="/api/sessions/${esc(s.id)}/audit.json" target="_blank" rel="noopener">${esc(t('export.audit'))}</a>` : ''}
         <button class="btn" data-act="go-debrief">${esc(t('export.pdfDebrief'))}</button></div></div>
@@ -263,7 +265,7 @@
       case 'ta-remove': MC.act('ins:ta:remove', { email: el.dataset.email }); break;
       case 'go-debrief': S.ui.staffTab = 'debrief'; MC.render(); setTimeout(() => window.print(), 400); break;
       case 'print': window.print(); break;
-      case 'delete-session': confirm('delete', async () => { const r = await MC.emit('ins:delete'); if (r.ok) { MC.toast(t('runs.deleted')); MC.go('#/'); } }); break;
+      case 'delete-session': confirm('delete', async () => { const r = await MC.emit('ins:delete'); if (r.ok) { MC.toast(t('runs.deleted')); MC.go('#/'); } else MC.toast(t('err.' + r.error) !== 'err.' + r.error ? t('err.' + r.error) : t('err.generic')); }); break;
       default: break;
     }
   };

@@ -118,21 +118,27 @@
   // ---------------- main router ----------------
   MC.renderPlayer = function () {
     const { v, team, session } = ctx();
-    if (!team) return playerTopbar() + `<main class="wrap stack">${banners()}${renderLobby()}</main>`;
-    if (session.status === 'lobby') return playerTopbar() + `<main class="wrap stack">${banners()}${renderLobby()}</main>`;
-    if (!briefSeen(session.id) && !(team.history || []).length) return playerTopbar() + renderBrief();
+    const scr = (name, html) => { MC.screenName = name; return playerTopbar() + html; };
+    // Research mode: consent and the pre/post surveys come first when due (PRD Addendum B)
+    const gate = MC.researchGate && MC.researchGate();
+    if (gate) return playerTopbar() + gate;
+    if (!team) return scr('lobby', `<main class="wrap stack">${banners()}${renderLobby()}</main>`);
+    if (session.status === 'lobby') return scr('lobby', `<main class="wrap stack">${banners()}${renderLobby()}</main>`);
+    if (!briefSeen(session.id) && !(team.history || []).length) return scr('brief:' + ((S.ui.briefStep || 0) + 1), renderBrief());
     const phase = team.phase;
-    if (phase === 'finished' || session.status === 'finished') return playerTopbar() + renderTeamDebrief();
-    if (phase === 'results') return playerTopbar() + renderResults();
+    if (phase === 'finished' || session.status === 'finished') return scr('debrief', renderTeamDebrief());
+    if (phase === 'results') return scr('results', renderResults());
     if (phase === 'deciding') {
       const g = MC.teamG(team, session);
-      if (g.admin) return playerTopbar() + renderAdmin();
+      if (g.admin) return scr('administration', renderAdmin());
       const ackKey = session.id + ':' + session.run.id + ':' + g.round;
-      if (team.events && team.events.length && !S.ui.eventAck[ackKey] && !team.submitted) return playerTopbar() + renderEvents(ackKey);
-      if (team.submitted && session.mode === 'multi') return playerTopbar() + renderWaiting();
-      return playerTopbar() + renderDecide();
+      if (team.events && team.events.length && !S.ui.eventAck[ackKey] && !team.submitted) return scr('events', renderEvents(ackKey));
+      const ex = MC.researchExpect && MC.researchExpect(team, g);
+      if (ex) return playerTopbar() + ex;
+      if (team.submitted && session.mode === 'multi') return scr('waiting', renderWaiting());
+      return scr('decide', renderDecide());
     }
-    return playerTopbar() + `<main class="wrap"><p class="muted">${esc(t('common.loading'))}</p></main>`;
+    return scr('loading', `<main class="wrap"><p class="muted">${esc(t('common.loading'))}</p></main>`);
   };
 
   // ---------------- lobby ----------------
@@ -632,9 +638,9 @@
     if (v.role !== 'player') { if (MC.onStaffAct) MC.onStaffAct(a, el); return; }
     switch (a) {
       case 'choose-team': MC.act('team:choose', { teamId: el.dataset.team }); break;
-      case 'brief-next': if ((S.ui.briefStep || 0) < 4) { S.ui.briefStep = (S.ui.briefStep || 0) + 1; MC.render(); } else { setBriefSeen(v.session.id); MC.render(); window.scrollTo(0, 0); } break;
-      case 'brief-prev': S.ui.briefStep = Math.max(0, (S.ui.briefStep || 0) - 1); MC.render(); break;
-      case 'brief-skip': setBriefSeen(v.session.id); MC.render(); break;
+      case 'brief-next': MC.rlog('brief_step', { from: (S.ui.briefStep || 0) + 1, action: 'next' }); if ((S.ui.briefStep || 0) < 4) { S.ui.briefStep = (S.ui.briefStep || 0) + 1; MC.render(); } else { setBriefSeen(v.session.id); MC.render(); window.scrollTo(0, 0); } break;
+      case 'brief-prev': MC.rlog('brief_step', { from: (S.ui.briefStep || 0) + 1, action: 'back' }); S.ui.briefStep = Math.max(0, (S.ui.briefStep || 0) - 1); MC.render(); break;
+      case 'brief-skip': MC.rlog('brief_step', { from: (S.ui.briefStep || 0) + 1, action: 'skip' }); setBriefSeen(v.session.id); MC.render(); break;
       case 'respond': setLocal('responses.' + el.dataset.ev, el.dataset.id); sendDraft('responses.' + el.dataset.ev, el.dataset.id); MC.renderKeepFocus(); break;
       case 'events-done': S.ui.eventAck[el.dataset.key] = true; MC.render(); window.scrollTo(0, 0); break;
       case 'tab': S.ui.tab = el.dataset.tab; MC.renderKeepFocus(); break;
@@ -702,6 +708,7 @@
   });
   MC.afterRender = function () {
     if (S.view && S.view.role === 'player' && document.getElementById('meter')) MC.updateBudget();
+    if (S.view && S.view.role === 'player' && S.route.name === 'session' && MC.logScreen) MC.logScreen(MC.screenName === 'decide' ? 'decide:' + S.ui.tab : MC.screenName);
     if (S.view && S.view.role !== 'player' && MC.staffAfterRender) MC.staffAfterRender();
   };
 })();

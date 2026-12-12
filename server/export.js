@@ -8,7 +8,7 @@ const COLS = ['run', 'run_type', 'team', 'captain', 'members', 'year', 'stage', 
   'capacity_added', 'equity_raised', 'debt_raised', 'community', 'universities', 'tech_partners', 'open_source', 'event_responses',
   'demand', 'sold', 'capacity', 'new_from_marketing', 'new_from_word_of_mouth', 'churned', 'active_sites', 'adoption_pct',
   'wp_buildings', 'wp_warehouses', 'wp_homes', 'revenue_k', 'cash_end_k', 'product_failure', 'top_drivers', 'chasm_crossed_year',
-  'reflection_1', 'reflection_2', 'reflection_3'];
+  'reflection_1', 'reflection_2', 'reflection_3', 'engine_version'];
 
 function buildCSV(game, s, lang, teamIdx) {
   const L = I18N[lang] || I18N.en, EN = I18N.en;
@@ -31,6 +31,7 @@ function buildCSV(game, s, lang, teamIdx) {
       Math.round(rec.active), (rec.adoption * 100).toFixed(3), ...rec.wpV.map((x) => x.toFixed(1)), Math.round(rec.revenue || 0), Math.round(rec.cashEnd),
       rec.failed ? tr('csv.yes') : tr('csv.no'), (rec.drivers || []).map((x) => x.key).join(' | '), rec.chasmRound || '',
       last ? team.reflection[0] : '', last ? team.reflection[1] : '', last ? team.reflection[2] : '',
+      s.engine ? s.engine.version : 'unknown',
     ]);
   }
   return rows.map((r) => r.map(q).join(',')).join('\r\n');

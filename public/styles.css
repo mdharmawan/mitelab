@@ -398,3 +398,22 @@ dl.theories dd { margin: 0; color: var(--ink-2); }
 table.data.wrap th, table.data.wrap td { white-space: normal; }
 table.data.wrap td:last-child { text-align: right; min-width: 7em; }
 .chart { max-width: 780px; }
+
+/* ---------- research mode: consent and surveys (PRD Addendum B) ---------- */
+.survey { max-width: 760px; margin: 0 auto; }
+.survey p { color: var(--ink-2); }
+.rq .q { font-weight: 700; color: var(--ink); margin-bottom: 10px; }
+.likert { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.likert button { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 8px 4px; cursor: pointer; min-height: 44px;
+  display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--ink); font: inherit; }
+.likert button b { font-family: var(--f-mono); font-size: 1rem; }
+.likert button span { font-size: .72rem; color: var(--ink-3); line-height: 1.15; text-align: center; }
+.likert button:hover { border-color: var(--ink-3); }
+.likert button[aria-pressed="true"] { border-color: var(--teal); background: var(--teal-soft); box-shadow: inset 0 0 0 2px var(--teal); }
+.likert button[aria-pressed="true"] span { color: var(--ink-2); }
+.ropts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.ropts .choice { padding: 10px 12px; }
+@media (max-width: 560px) {
+  .likert { grid-template-columns: repeat(7, minmax(40px, 1fr)); gap: 4px; }
+  .likert button span { display: none; }
+}

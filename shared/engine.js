@@ -14,6 +14,11 @@
 (function (root) {
   'use strict';
 
+  // Engine version, locked for the research study (PRD Addendum B). Any change to this file must bump the
+  // version, rerun test/calibrate.js and update shared/engine.lock.json (node test/engine-lock.js --update).
+  // Sessions record the version and fingerprint they were created with.
+  const ENGINE_VERSION = '3.0.0';
+
   // ---------- Market structure (ids are stable; display text lives in the i18n files) ----------
   const VERTICALS = [
     { id: 'bld', m: 400000, wtp: 1.2, salesEff: 1.0, mainReach: 1.0 },
@@ -774,7 +779,7 @@
   function createGame(settings) { return createMarket(settings, 1).teams[0]; }
   function simulateRound(g, dec) { return simulateMarketRound(g.market, [dec])[0]; }
 
-  const api = { VERTICALS, CATEGORIES, NV, NC, NCELL, MAX_TEAMS, cellV, cellC, cellIdx, cellM, BASE, PRESETS, DEFAULT_SETTINGS,
+  const api = { ENGINE_VERSION, VERTICALS, CATEGORIES, NV, NC, NCELL, MAX_TEAMS, cellV, cellC, cellIdx, cellM, BASE, PRESETS, DEFAULT_SETTINGS,
     UNLOCK, SPEND_KEYS, EVENT_RESPONSES, normalizeSettings, buildParams, createMarket, simulateMarketRound, replay,
     createGame, simulateRound, blankDecision, sanitizeDecision, budget, fundingCaps, eventsForRound, derived,
     unitCost, score, bassCurve, spendOf, focusWeights, chosenResponse, wpThresholdFor, stageOf };

@@ -1,0 +1,8 @@
+{
+  "version": "3.0.0",
+  "sha256": "328a48328afa13f840265bdddcbf3e48bec97a852b508d5cc574211e74329e3f",
+  "lockedAt": "2026-12-12",
+  "study": "Chasm & Curve research study (PRD Addendum B)",
+  "calibration": "test/calibrate.js: 21/21 checks passed on 1,500 random strategies per preset plus 14 scripted strategies; parameters kept as in the PRD defaults. Report: docs/calibration.md",
+  "rule": "Do not change shared/engine.js between cohorts of one study. A change needs a new ENGINE_VERSION, a new calibration run and a new lock."
+}

@@ -8,14 +8,24 @@ const auth = require('./auth');
 const makeStore = require('./store');
 const { Game, GameError } = require('./game');
 const { buildCSV } = require('./export');
+const { Research, ResearchError } = require('./research');
+const { engineInfo } = require('./engine-info');
 const pkg = require('../package.json');
 
 const PORT = +process.env.PORT || 3000;
 const SUPER_ADMINS = String(process.env.INSTRUCTOR_EMAILS || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
 const CONTACT = process.env.CONTACT_EMAIL || SUPER_ADMINS[0] || '';
+// Researchers download research exports (PRD Addendum B). Keep this to the research team, not class instructors (RES-10).
+const RESEARCHERS = String(process.env.RESEARCHER_EMAILS || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+const ENGINE = engineInfo();
+if (!ENGINE.locked) console.warn(`[engine] shared/engine.js (${ENGINE.short}) does not match shared/engine.lock.json: research mode is disabled. Run npm test.`);
 
 const store = makeStore();
-const game = new Game(store, { superAdmins: SUPER_ADMINS });
+const game = new Game(store, { superAdmins: SUPER_ADMINS, engine: ENGINE, allowUnlockedEngine: process.env.ALLOW_UNLOCKED_ENGINE === '1' && process.env.NODE_ENV !== 'production' });
+const research = new Research(store, game, { researchers: RESEARCHERS, engine: ENGINE, secret: process.env.SESSION_SECRET || 'dev-secret-change-me' });
+game.isResearcher = (email) => research.isResearcher(email);
+game.onResearchEvent = (s, email, name, payload) => research.serverEvent(s, email, name, payload);
+game.decorateView = (s, email, v) => { if (v.role === 'player') v.research = research.viewFor(s, email); };
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { maxHttpBufferSize: 1e5, cors: { origin: false } });
@@ -38,13 +48,14 @@ app.use(express.static(path.join(ROOT, 'public'), { maxAge: '5m', index: 'index.
 
 const userOf = (req) => auth.userFromHeader(req.headers.cookie);
 const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
-  const status = e.status || (e instanceof GameError ? 400 : 500);
+  const status = e.status || (e instanceof GameError || e instanceof ResearchError ? 400 : 500);
   if (status >= 500) console.error(e);
   res.status(status).json({ error: e.code || e.message || 'error' });
 });
 
 // ---------- auth ----------
-app.get('/api/config', (req, res) => res.json({ googleClientId: auth.GOOGLE_CLIENT_ID, devLogin: auth.DEV_LOGIN, version: pkg.version, contact: CONTACT }));
+app.get('/api/config', (req, res) => res.json({ googleClientId: auth.GOOGLE_CLIENT_ID, devLogin: auth.DEV_LOGIN, version: pkg.version, contact: CONTACT,
+  engine: { version: ENGINE.version, short: ENGINE.short, locked: ENGINE.locked } }));
 app.post('/api/auth/google', wrap(async (req, res) => {
   const u = await auth.verifyGoogle(String(req.body.credential || ''));
   auth.setCookie(res, u);
@@ -62,7 +73,8 @@ app.get('/api/me', wrap(async (req, res) => {
   const u = userOf(req);
   if (!u) return res.json({ user: null });
   const pref = await store.getPlayer(u.email);
-  res.json({ user: { email: u.email, name: u.name, pic: u.pic }, lang: pref && pref.lang, isInstructor: await game.isInstructor(u.email), isSuperAdmin: game.isSuperAdmin(u.email) });
+  res.json({ user: { email: u.email, name: u.name, pic: u.pic }, lang: pref && pref.lang, isInstructor: await game.isInstructor(u.email), isSuperAdmin: game.isSuperAdmin(u.email),
+    isResearcher: research.isResearcher(u.email) });
 }));
 app.post('/api/me/lang', wrap(async (req, res) => {
   const u = userOf(req); if (!u) return res.status(401).json({ error: 'signed_out' });
@@ -73,6 +85,7 @@ app.post('/api/me/lang', wrap(async (req, res) => {
 app.post('/api/me/delete', wrap(async (req, res) => {
   const u = userOf(req); if (!u) return res.status(401).json({ error: 'signed_out' });
   await store.deletePlayerData(u.email);
+  await research.deleteForEmail(u.email);
   for (const s of await store.listSessionsFor(u.email)) {
     const live = await game.load(s.id);
     if (live.owner !== u.email && live.players[u.email]) { game.moveToTeam(live, u.email, null); delete live.players[u.email]; game.touch(live); }
@@ -102,7 +115,34 @@ app.get('/api/sessions/:id/audit.json', wrap(async (req, res) => {
   if (game.roleIn(s, u.email) !== 'owner') return res.status(403).json({ error: 'not_allowed' });
   res.json(await store.getAudit(s.id));
 }));
-app.get('/healthz', (req, res) => res.json({ ok: true, store: store.kind }));
+// ---------- research (researchers only) ----------
+const requireResearcher = (req, res) => {
+  const u = userOf(req);
+  if (!u) { res.status(401).json({ error: 'signed_out' }); return null; }
+  if (!research.isResearcher(u.email)) { res.status(403).json({ error: 'not_researcher' }); return null; }
+  return u;
+};
+app.get('/api/research/sessions', wrap(async (req, res) => {
+  if (!requireResearcher(req, res)) return;
+  res.json({ sessions: await research.listSessions(), engine: { version: ENGINE.version, short: ENGINE.short, locked: ENGINE.locked },
+    survey: { version: require('../public/content/surveys.js').version, status: require('../public/content/surveys.js').status } });
+}));
+app.get('/api/research/export.zip', wrap(async (req, res) => {
+  if (!requireResearcher(req, res)) return;
+  const ids = req.query.session ? String(req.query.session).split(',').slice(0, 200) : null;
+  const buf = await research.exportZip(ids);
+  const stamp = new Date().toISOString().slice(0, 10);
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename="chasm-curve-research-${ids && ids.length === 1 ? ids[0] : 'all'}-${stamp}.zip"`);
+  res.send(buf);
+}));
+app.get('/api/research/dictionary.csv', wrap(async (req, res) => {
+  if (!requireResearcher(req, res)) return;
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="chasm-curve-data-dictionary.csv"');
+  res.send('\ufeff' + require('./research').toCSV(require('./research-schema').dictionaryRows()));
+}));
+app.get('/healthz', (req, res) => res.json({ ok: true, store: store.kind, engine: ENGINE.version, engineLocked: ENGINE.locked }));
 
 // Single-page app: unknown paths serve the client
 app.get(/^\/(?!api\/|socket\.io\/).*/, (req, res) => res.sendFile(path.join(ROOT, 'public', 'index.html')));
@@ -154,7 +194,7 @@ io.on('connection', (socket) => {
   const on = (ev, fn) => socket.on(ev, async (arg, ack) => {
     if (typeof ack !== 'function') ack = () => {};
     try { ack(Object.assign({ ok: true }, (await fn(arg || {})) || {})); } catch (e) {
-      if (!(e instanceof GameError)) console.error(ev, e);
+      if (!(e instanceof GameError) && !(e instanceof ResearchError)) console.error(ev, e);
       ack({ ok: false, error: e.code || 'server_error' });
     }
   });
@@ -168,6 +208,7 @@ io.on('connection', (socket) => {
     const ti = game.teamOf(s, me.email);
     if (ti >= 0) socket.join('team:' + s.id + ':' + s.teams[ti].id);
     socket.data.sessionId = s.id;
+    if (role === 'player') await research.load(s, me.email);
     return s;
   };
   const cur = async () => { if (!socket.data.sessionId) throw new GameError('no_session'); return game.load(socket.data.sessionId); };
@@ -198,6 +239,14 @@ io.on('connection', (socket) => {
     io.to('staff:' + s.id).emit('staff:draft', { teamId: t.id, draft: t.draft });
     return { draftRev: t.draftRev };
   });
+  // research mode (players only; nothing here reaches instructors)
+  on('research:consent', async ({ yes, lang }) => { const s = await cur(); await research.consent(s, me.email, !!yes, lang); return { view: game.viewFor(s, me.email) }; });
+  on('research:answer', async ({ phase, round, answers, skipped, lang }) => {
+    const s = await cur();
+    await research.answer(s, me.email, { phase: String(phase || ''), round, answers: answers && typeof answers === 'object' ? answers : {}, skipped: !!skipped, lang });
+    return { view: game.viewFor(s, me.email) };
+  });
+  on('research:events', async ({ events }) => { const s = await cur(); return { n: research.logClient(s, me.email, events) }; });
   on('reflection:set', async ({ k, text }) => {
     const s = await cur();
     const t = game.setReflection(s, me.email, k, text);
@@ -243,9 +292,9 @@ io.on('connection', (socket) => {
 
 async function main() {
   await store.init();
-  server.listen(PORT, () => console.log(`Chasm & Curve listening on :${PORT} (store: ${store.kind}, google: ${auth.GOOGLE_CLIENT_ID ? 'on' : 'off'}, dev login: ${auth.DEV_LOGIN ? 'on' : 'off'})`));
+  server.listen(PORT, () => console.log(`Chasm & Curve listening on :${PORT} (store: ${store.kind}, google: ${auth.GOOGLE_CLIENT_ID ? 'on' : 'off'}, dev login: ${auth.DEV_LOGIN ? 'on' : 'off'}, engine: ${ENGINE.version} ${ENGINE.locked ? 'locked' : 'UNLOCKED'}, researchers: ${RESEARCHERS.length})`));
 }
-async function shutdown() { try { await game.flushAll(); } finally { process.exit(0); } }
+async function shutdown() { try { await game.flushAll(); await research.flush(); } finally { process.exit(0); } }
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
 main().catch((e) => { console.error(e); process.exit(1); });
