@@ -64,6 +64,10 @@
     'home.privacy': 'Kami menyimpan nama, email, dan pilihan bahasa Anda.',
     'home.deleteMe': 'Hapus data saya', 'home.deleteConfirm': 'Ketuk sekali lagi untuk menghapus data Anda dan keluar', 'home.deleted': 'Data Anda telah dihapus',
 
+    'setup.edition': 'Edisi', 'edition.main': 'Chasm & Curve', 'edition.umkm': 'Edisi UMKM',
+    'edition.main.desc': 'MITE Mesh, jaringan daya dan data nirkabel. Sepuluh tahun, dolar AS.',
+    'edition.umkm.desc': 'MITE Rasa, bumbu siap masak dari usaha makanan kecil. Delapan kuartal, rupiah, jam kerja pemilik, dan modal kerja.',
+    'home.practiceUmkm': 'Latihan Edisi UMKM',
     'setup.eyebrow': 'Pengaturan instruktur', 'setup.title': 'Siapkan sesi kelas', 'setup.editTitle': 'Pengaturan sesi',
     'setup.lede': 'Semua tim dalam sesi ini memainkan pasar, peristiwa, dan undian acak yang sama, sehingga hasilnya tetap dapat dibandingkan.',
     'setup.session': 'Sesi', 'setup.name': 'Nama sesi', 'setup.namePh': 'mis. MBA Inovasi, Kelas A',
@@ -366,7 +370,7 @@
     'csv.new_from_word_of_mouth': 'Baru dari gethok tular (q)', 'csv.churned': 'Berhenti (lokasi)', 'csv.active_sites': 'Lokasi aktif', 'csv.adoption_pct': 'Tingkat adopsi tercapai (%)',
     'csv.wp_buildings': 'Produk utuh: gedung', 'csv.wp_warehouses': 'Produk utuh: gudang', 'csv.wp_homes': 'Produk utuh: rumah',
     'csv.revenue_k': 'Pendapatan ($ rb)', 'csv.cash_end_k': 'Kas akhir tahun ($ rb)', 'csv.product_failure': 'Kegagalan produk', 'csv.top_drivers': 'Pendorong utama',
-    'csv.chasm_crossed_year': 'Jurang terseberangi di tahun', 'csv.reflection_1': 'Refleksi 1', 'csv.reflection_2': 'Refleksi 2', 'csv.reflection_3': 'Refleksi 3',
+    'csv.chasm_crossed_year': 'Jurang terseberangi di tahun', 'csv.reflection_1': 'Refleksi 1', 'csv.reflection_2': 'Refleksi 2', 'csv.reflection_3': 'Refleksi 3', 'csv.reflection_4': 'Refleksi 4', 'csv.reflection_5': 'Refleksi 5', 'csv.edition': 'Edisi',
     'csv.yes': 'ya', 'csv.no': 'tidak', 'csv.practice': 'latihan', 'csv.scored': 'dinilai',
 
     // mode penelitian (PRD Addendum B)

@@ -1,0 +1,9 @@
+{
+  "version": "0.1.0",
+  "sha256": "28841a937340288f907d6875b3f35f45a41b7769cea252f79405500189dbf8f4",
+  "lockedAt": "2026-12-12",
+  "edition": "umkm",
+  "study": "Chasm & Curve UMKM Edition pilot (PRD Addendum A; research per Addendum B)",
+  "calibration": "node test/calibrate.js --umkm: 17/17 checks on Easy and Standard (1,500 random strategies per preset plus 13 scripted strategies). Hard is not offered: it failed C5 and C6 and is reported as information. Report: docs/calibration.md",
+  "rule": "Do not change shared/engine-umkm.js between cohorts of one study. A change needs a new ENGINE_VERSION, a new calibration run and a new lock."
+}

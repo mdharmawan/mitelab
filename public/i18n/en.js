@@ -64,6 +64,10 @@
     'home.privacy': 'We store your name, email and language choice.',
     'home.deleteMe': 'Delete my data', 'home.deleteConfirm': 'Tap again to delete your data and sign out', 'home.deleted': 'Your data was deleted',
 
+    'setup.edition': 'Edition', 'edition.main': 'Chasm & Curve', 'edition.umkm': 'UMKM Edition',
+    'edition.main.desc': 'MITE Mesh, a wireless power-and-data network. Ten years, US dollars.',
+    'edition.umkm.desc': 'MITE Rasa, a ready-to-cook spice paste from a small food business. Eight quarters, rupiah, owner hours and working capital.',
+    'home.practiceUmkm': 'Practice the UMKM Edition',
     'setup.eyebrow': 'Instructor setup', 'setup.title': 'Set up a class session', 'setup.editTitle': 'Session settings',
     'setup.lede': 'Every team in this session plays the same market, events and random draws, so results stay comparable.',
     'setup.session': 'Session', 'setup.name': 'Session name', 'setup.namePh': 'e.g. MBA Innovation, Class A',
@@ -367,7 +371,7 @@
     'csv.new_from_word_of_mouth': 'New from word of mouth (q)', 'csv.churned': 'Churned (sites)', 'csv.active_sites': 'Active sites', 'csv.adoption_pct': 'Adoption reached (%)',
     'csv.wp_buildings': 'Whole product: buildings', 'csv.wp_warehouses': 'Whole product: warehouses', 'csv.wp_homes': 'Whole product: homes',
     'csv.revenue_k': 'Revenue ($K)', 'csv.cash_end_k': 'Cash at year end ($K)', 'csv.product_failure': 'Product failure', 'csv.top_drivers': 'Top drivers',
-    'csv.chasm_crossed_year': 'Chasm crossed in year', 'csv.reflection_1': 'Reflection 1', 'csv.reflection_2': 'Reflection 2', 'csv.reflection_3': 'Reflection 3',
+    'csv.chasm_crossed_year': 'Chasm crossed in year', 'csv.reflection_1': 'Reflection 1', 'csv.reflection_2': 'Reflection 2', 'csv.reflection_3': 'Reflection 3', 'csv.reflection_4': 'Reflection 4', 'csv.reflection_5': 'Reflection 5', 'csv.edition': 'Edition',
     'csv.yes': 'yes', 'csv.no': 'no', 'csv.practice': 'practice', 'csv.scored': 'scored',
 
     // research mode (PRD Addendum B)

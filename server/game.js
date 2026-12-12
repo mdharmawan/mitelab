@@ -1,8 +1,13 @@
-/* Sessions, teams, rounds and views. All game rules live in shared/engine.js; this file decides
- * who may do what, keeps the decisions log, and rebuilds markets by deterministic replay. */
+/* Sessions, teams, rounds and views. All game rules live in the engines (shared/engine.js, and
+ * shared/engine-umkm.js for the UMKM Edition); this file decides who may do what, keeps the decisions log,
+ * and rebuilds markets by deterministic replay. Each session uses the engine of its settings.edition. */
 'use strict';
 const crypto = require('crypto');
 const E = require('../shared/engine.js');
+const { engineFor, editionOf } = require('./engine-info.js');
+const EDITIONS = ['main', 'umkm'];
+const EN = (s) => engineFor(s && s.settings ? s.settings.edition : 'main');   // the engine for a session
+const reflectionCount = (s) => (s && s.settings && s.settings.edition === 'umkm' ? 5 : 3);   // UMKM: five-box growth canvas (Addendum A)
 const SURVEYS = require('../public/content/surveys.js');
 
 const CODE_ALPHA = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
@@ -22,20 +27,33 @@ const fail = (code) => { throw new GameError(code); };
 // ---------- settings ----------
 function cleanSettings(raw, kind) {
   raw = raw || {};
-  const s = E.normalizeSettings({
-    preset: ['easy', 'standard', 'hard'].includes(raw.preset) ? raw.preset : 'standard',
+  const edition = EDITIONS.includes(raw.edition) ? raw.edition : 'main';
+  const X = engineFor(edition);
+  const presets = X.OFFERED_PRESETS || ['easy', 'standard', 'hard'];
+  const umkm = edition === 'umkm';
+  const s = X.normalizeSettings({
+    preset: presets.includes(raw.preset) ? raw.preset : 'standard',
     rounds: raw.rounds, seed: raw.seed == null ? crypto.randomInt(65536) : raw.seed,
     hints: raw.hints !== false, unlocks: raw.unlocks !== false, randomness: raw.randomness !== false, failures: raw.failures !== false,
     timerMin: clamp(Math.round(+raw.timerMin || 0), 0, 30),
-    startCashM: clamp(+raw.startCashM || 0, 0, 50),
+    startCashM: clamp(+raw.startCashM || 0, 0, umkm ? 2000 : 50),   // $M, or Rp juta in the UMKM Edition
     marketK: (Array.isArray(raw.marketK) ? raw.marketK : [0, 0, 0]).slice(0, 3).map((x) => clamp(Math.round(+x || 0), 0, 20000)),
     p0: clamp(+raw.p0 || 0, 0, 0.1), q0: clamp(+raw.q0 || 0, 0, 0.9),
     competitor: { on: !!(raw.competitor && raw.competitor.on), round: raw.competitor ? +raw.competitor.round : 6, vertical: raw.competitor ? clamp(+raw.competitor.vertical || 0, 0, 2) : 1 },
     regulation: { on: !!(raw.regulation && raw.regulation.on), round: raw.regulation ? +raw.regulation.round : 4 },
     funding: { mode: raw.funding && ['off', 'random', 'boom', 'winter'].includes(raw.funding.mode) ? raw.funding.mode : 'random', round: raw.funding ? +raw.funding.round || 6 : 6 },
+    // UMKM Edition events (Addendum A); the main engine ignores them
+    viral: { on: !!(raw.viral ? raw.viral.on : true), round: raw.viral ? +raw.viral.round || 3 : 3 },
+    largeOrder: { on: !!(raw.largeOrder ? raw.largeOrder.on : true), round: raw.largeOrder ? +raw.largeOrder.round || 5 : 5 },
   });
+  s.edition = edition;
+  if (umkm) {
+    s.competitor.round = clamp(Math.round(s.competitor.round || 6), 2, s.rounds);
+    s.viral.round = clamp(Math.round(s.viral.round), 2, s.rounds);
+    s.largeOrder.round = clamp(Math.round(s.largeOrder.round), 2, s.rounds - 1);
+  } else { delete s.viral; delete s.largeOrder; }
   s.lang = LANGS.includes(raw.lang) ? raw.lang : 'en';
-  s.teamCount = kind === 'practice' ? 1 : clamp(Math.round(+raw.teamCount || 4), 1, E.MAX_TEAMS);
+  s.teamCount = kind === 'practice' ? 1 : clamp(Math.round(+raw.teamCount || (umkm ? 1 : 4)), 1, X.MAX_TEAMS);
   s.assign = raw.assign === 'instructor' ? 'instructor' : 'self';
   s.autoRun = raw.autoRun !== false;
   s.runOnTimeout = !!raw.runOnTimeout;
@@ -64,12 +82,15 @@ class Game {
     this.onResearchEvent = () => {};             // (session, email, name, payload): research interaction log
     this.decorateView = null;                     // (session, email, view): adds the player's research status
     this.isResearcher = () => false;
-    this.engine = opts.engine || { version: E.ENGINE_VERSION, hash: '', locked: false };
+    this.engine = opts.engine || { version: E.ENGINE_VERSION, hash: '', locked: false };           // main edition
+    this.engines = Object.assign({ main: this.engine }, opts.engines || {});                          // per edition
     this.allowUnlockedEngine = !!opts.allowUnlockedEngine;
     this.instructorCache = null;
   }
   // Research data must come from the locked engine (PRD Addendum B)
-  checkResearchEngine(st) { if (st.research.on && !this.engine.locked && !this.allowUnlockedEngine) fail('engine_unlocked'); }
+  engineInfoFor(edition) { return this.engines[editionOf(edition)] || { version: engineFor(edition).ENGINE_VERSION, hash: '', locked: false }; }
+  engineRecord(st) { const e = this.engineInfoFor(st.edition); return { edition: editionOf(st.edition), version: e.version, hash: e.hash, locked: e.locked }; }
+  checkResearchEngine(st) { if (st.research.on && !this.engineInfoFor(st.edition).locked && !this.allowUnlockedEngine) fail('engine_unlocked'); }
 
   // ----- roles -----
   async isInstructor(email) {
@@ -130,7 +151,7 @@ class Game {
       const key = `${s.id}:${s.activeRun}:m:${run.rounds.length}`;
       let m = this.markets.get(key);
       if (!m) {
-        m = E.replay(s.settings, s.teams.length, run.rounds);
+        m = EN(s).replay(s.settings, s.teams.length, run.rounds);
         this.dropMarkets(s.id, `${s.id}:${s.activeRun}:m:`);
         this.markets.set(key, m);
       }
@@ -140,7 +161,7 @@ class Game {
     const key = `${s.id}:${s.activeRun}:t${teamIdx}:${rounds.length}`;
     let m = this.markets.get(key);
     if (!m) {
-      m = E.replay(s.settings, 1, rounds.map((d) => [d]));
+      m = EN(s).replay(s.settings, 1, rounds.map((d) => [d]));
       this.dropMarkets(s.id, `${s.id}:${s.activeRun}:t${teamIdx}:`);
       this.markets.set(key, m);
     }
@@ -154,9 +175,11 @@ class Game {
     if (!(await this.isInstructor(user.email))) fail('not_instructor');
     return this._create(user, { name, mode: mode === 'single' ? 'single' : 'multi', settings, kind: 'class' });
   }
-  async createPractice(user, lang) {
-    const s = await this._create(user, { name: '', mode: 'single', settings: { preset: 'standard', rounds: 10, seed: 4242, lang, timerMin: 0,
-      competitor: { on: true, round: 6, vertical: 1 }, regulation: { on: true, round: 4 }, funding: { mode: 'random' } }, kind: 'practice' });
+  async createPractice(user, lang, edition) {
+    const settings = edition === 'umkm'
+      ? { edition: 'umkm', preset: 'standard', rounds: 8, seed: 4242, lang, timerMin: 0, competitor: { on: true, round: 6, vertical: 0 } }
+      : { preset: 'standard', rounds: 10, seed: 4242, lang, timerMin: 0, competitor: { on: true, round: 6, vertical: 1 }, regulation: { on: true, round: 4 }, funding: { mode: 'random' } };
+    const s = await this._create(user, { name: '', mode: 'single', settings, kind: 'practice' });
     this.addPlayer(s, user, s.teams[0].id);
     this.startGame(s, user.email, true);
     return s;
@@ -173,7 +196,7 @@ class Game {
       runs: [{ id: 1, label: 'Run 1', practice: kind === 'practice', createdAt: Date.now(), fromRound: 1, rounds: [], teamRounds: [], timing: [], teamTiming: [] }],
       activeRun: 0,
       // The engine this session was created with; recorded for the study and shown in the research export
-      engine: { version: this.engine.version, hash: this.engine.hash, locked: this.engine.locked },
+      engine: this.engineRecord(st),
     };
     for (let t = 0; t < st.teamCount; t++) s.teams.push(this.blankTeam(t, kind === 'practice' ? (user.name || 'Practice') : null));
     this.sessions.set(s.id, s);
@@ -260,6 +283,7 @@ class Game {
       s.teams.pop();
     }
     st.teamCount = s.teams.length;
+    if ((s.settings.edition || 'main') !== st.edition) s.engine = this.engineRecord(st);   // edition changed in the lobby
     s.settings = st;
     if (name != null) s.name = String(name).slice(0, 80);
     this.dropMarkets(s.id);
@@ -306,7 +330,7 @@ class Game {
   timerMs(s) { return s.settings.timerMin ? s.settings.timerMin * 60000 : null; }
   initialDraft(s, prev) {
     if (prev) { const d = clone(prev); d.equity = 0; d.debt = 0; d.capacityAdd = 0; d.trial = false; d.responses = {}; return d; }
-    const d = E.blankDecision(); d.primary = null; d.price = 6000; return d;
+    const X = EN(s); const d = X.blankDecision(); d.primary = null; d.price = X.EDITION === 'umkm' ? 25000 : 6000; return d;
   }
   openRound(s) {
     const m = this.marketFor(s);
@@ -341,16 +365,17 @@ class Game {
     if (s.paused) fail('paused');
     if (t.submitted) fail('submitted');
     const d = t.draft || (t.draft = this.initialDraft(s));
-    const NUM = E.SPEND_KEYS.concat(['price', 'capacityAdd', 'equity', 'debt']);
+    const X = EN(s);
+    const NUM = X.SPEND_KEYS.concat(['price', 'capacityAdd', 'equity', 'debt'], X.EDITION === 'umkm' ? ['hire'] : []);
     if (NUM.includes(path)) d[path] = clamp(Math.round(+value || 0), 0, 1e8);
     else if (path === 'trial') d.trial = !!value;
     else if (path === 'targets') {
-      const v = Array.isArray(value) ? value.map(Number).filter((x) => Number.isInteger(x) && x >= 0 && x < E.NCELL) : [];
+      const v = Array.isArray(value) ? value.map(Number).filter((x) => Number.isInteger(x) && x >= 0 && x < X.NCELL) : [];
       const u = v.filter((x, k) => v.indexOf(x) === k).slice(0, 3);
       d.primary = u.length ? u[0] : null; d.secondary = u.slice(1);
     } else if (path.startsWith('responses.')) {
       const type = path.slice(10);
-      if (!E.EVENT_RESPONSES[type]) fail('bad_path');
+      if (!X.EVENT_RESPONSES[type]) fail('bad_path');
       d.responses = d.responses || {};
       d.responses[type] = String(value).slice(0, 20);
     } else fail('bad_path');
@@ -362,15 +387,18 @@ class Game {
   setReflection(s, email, k, text) {
     const i = this.teamOf(s, email); if (i < 0) fail('no_team');
     const t = s.teams[i];
-    t.reflection[clamp(+k || 0, 0, 2)] = String(text || '').slice(0, 4000);
+    const n = reflectionCount(s);
+    while (t.reflection.length < n) t.reflection.push('');
+    t.reflection[clamp(+k || 0, 0, n - 1)] = String(text || '').slice(0, 4000);
     this.touch(s);
     return t;
   }
   // Locked levers and sanity limits applied to whatever the team drafted
   finalDecision(s, i, g) {
-    const d = E.sanitizeDecision(s.teams[i].draft || {});
-    if (d.primary == null) d.primary = E.cellIdx(0, 1);
-    if (s.settings.unlocks) for (const k of Object.keys(E.UNLOCK)) if (E.UNLOCK[k] > g.round && k in d) d[k] = k === 'trial' ? false : 0;
+    const X = EN(s);
+    const d = X.sanitizeDecision(s.teams[i].draft || {});
+    if (d.primary == null) d.primary = X.cellIdx(0, 1);
+    if (s.settings.unlocks) for (const k of Object.keys(X.UNLOCK)) if (X.UNLOCK[k] > g.round && k in d) d[k] = k === 'trial' ? false : 0;
     return d;
   }
   submit(s, email, on) {
@@ -383,7 +411,7 @@ class Game {
       const g = this.teamState(s, i);
       if (!g.admin) {
         if (!t.draft || t.draft.primary == null) fail('no_target');
-        const b = E.budget(g, this.finalDecision(s, i, g)); if (!b.ok) fail('over_budget');
+        const b = EN(s).budget(g, this.finalDecision(s, i, g)); if (!b.ok) fail('over_budget');
       }
     }
     t.submitted = !!on;
@@ -399,7 +427,7 @@ class Game {
     if (s.mode !== 'multi' || s.phase !== 'deciding') fail('not_deciding');
     const m = this.marketFor(s);
     const decs = s.teams.map((t, i) => this.finalDecision(s, i, m.teams[i]));
-    const recs = E.simulateMarketRound(m, decs);
+    const recs = EN(s).simulateMarketRound(m, decs);
     const run = this.run(s);
     run.rounds.push(decs);
     (run.timing = run.timing || [])[run.rounds.length - 1] = s.teams.map(timingOf);
@@ -415,7 +443,7 @@ class Game {
   runTeamRound(s, i, actor) {
     const m = this.marketFor(s, i), g = m.teams[0];
     const dec = this.finalDecision(s, i, g);
-    const rec = E.simulateMarketRound(m, [dec])[0];
+    const rec = EN(s).simulateMarketRound(m, [dec])[0];
     const run = this.run(s);
     (run.teamRounds[i] = run.teamRounds[i] || []).push(dec);
     run.teamTiming = run.teamTiming || [];
@@ -544,8 +572,10 @@ class Game {
       regulation: sc.regulation && sc.regulation.round === r ? sc.regulation : null,
       funding: sc.funding && sc.funding.round === r ? sc.funding : null,
     };
+    if ('viral' in sc) { schedule.viral = sc.viral && sc.viral.round === r ? sc.viral : null; schedule.largeOrder = sc.largeOrder && sc.largeOrder.round === r ? sc.largeOrder : null; }
     const keys = ['idx', 'round', 'over', 'cash', 'debtBal', 'bridgeBal', 'ownership', 'capacity', 'cumOutput', 'attr', 'eco', 'univHist', 'N', 'backlog',
-      'churned', 'lastRevenue', 'lastFill', 'admin', 'primaryStreak', 'lastPrimaryV', 'fx', 'firedEvents', 'pendingFailure', 'chasmRound'];
+      'churned', 'lastRevenue', 'lastFill', 'admin', 'primaryStreak', 'lastPrimaryV', 'fx', 'firedEvents', 'pendingFailure', 'chasmRound',
+      'staff', 'receivables', 'lastSold'];   // UMKM Edition only; undefined in the main engine
     const o = {}; keys.forEach((k) => { o[k] = g[k]; });
     o.schedule = schedule;
     return o;
@@ -578,7 +608,7 @@ class Game {
       v.scoredRun = this.scoredRunIndex(s);
       if (s.status !== 'lobby') v.allTeams = s.teams.map((t, i) => this.teamFull(s, i, false));
       if (role === 'owner') v.settingsFull = s.settings;
-      v.engine = Object.assign({}, s.engine || { version: 'unknown', hash: '' }, { matchesCurrent: !!(s.engine && s.engine.hash === this.engine.hash) });
+      v.engine = Object.assign({}, s.engine || { version: 'unknown', hash: '' }, { matchesCurrent: !!(s.engine && s.engine.hash === this.engineInfoFor(s.settings.edition).hash) });
     }
     if (this.decorateView) this.decorateView(s, email, v);
     return v;
@@ -591,10 +621,11 @@ class Game {
     if (s.status !== 'lobby') {
       const g = this.teamState(s, i);
       o.state = this.clientTeamState(g);
+      if (t.reflection.length < reflectionCount(s)) o.reflection = t.reflection.concat(new Array(reflectionCount(s) - t.reflection.length).fill(''));
       o.P = g.P;
       o.history = g.history.map(slimRec);
-      o.events = (s.mode === 'multi' ? s.phase === 'deciding' : t.phase === 'deciding') ? E.eventsForRound(g) : [];
-      o.score = E.score(g);
+      o.events = (s.mode === 'multi' ? s.phase === 'deciding' : t.phase === 'deciding') ? EN(s).eventsForRound(g) : [];
+      o.score = EN(s).score(g);
     }
     return o;
   }
@@ -603,7 +634,8 @@ class Game {
   exportRows(s, onlyTeamIdx) {
     const rows = [];
     s.runs.forEach((run, ri) => {
-      const markets = s.mode === 'multi' ? [E.replay(s.settings, s.teams.length, run.rounds)] : s.teams.map((t, i) => E.replay(s.settings, 1, (run.teamRounds[i] || []).map((d) => [d])));
+      const X = EN(s);
+      const markets = s.mode === 'multi' ? [X.replay(s.settings, s.teams.length, run.rounds)] : s.teams.map((t, i) => X.replay(s.settings, 1, (run.teamRounds[i] || []).map((d) => [d])));
       s.teams.forEach((t, i) => {
         if (onlyTeamIdx != null && i !== onlyTeamIdx) return;
         const g = s.mode === 'multi' ? markets[0].teams[i] : markets[i].teams[0];

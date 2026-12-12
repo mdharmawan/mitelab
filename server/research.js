@@ -12,7 +12,7 @@
 'use strict';
 const crypto = require('crypto');
 const zlib = require('zlib');
-const E = require('../shared/engine.js');
+const { engineFor } = require('./engine-info.js');
 const SURVEYS = require('../public/content/surveys.js');
 const KEYS = require('./survey-keys.js');
 const { TABLES, UI_EVENTS, SERVER_EVENTS, dictionaryRows, tableCols } = require('./research-schema.js');
@@ -82,14 +82,15 @@ function zip(files) {
 }
 
 const iso = (t) => (t == null ? null : new Date(t).toISOString());
-const cellKey = (i) => (i == null ? '' : E.VERTICALS[E.cellV(i)].id + '_' + E.CATEGORIES[E.cellC(i)].id);
+const cellKeyIn = (E) => (i) => (i == null ? '' : E.VERTICALS[E.cellV(i)].id + '_' + E.CATEGORIES[E.cellC(i)].id);
 
 class Research {
   constructor(store, game, opts) {
     this.store = store;
     this.game = game;
     this.researchers = (opts.researchers || []).map((e) => e.toLowerCase());
-    this.engine = opts.engine;
+    this.engine = opts.engine;                                   // main edition
+    this.engines = Object.assign({ main: opts.engine }, opts.engines || {});
     this.secret = opts.secret || 'dev-secret';
     this.cache = new Map();   // sessionId|email -> { researchId, consent, consentVersion, progress }
     this.queue = [];
@@ -226,7 +227,8 @@ class Research {
         group: s.settings.research.group, cohort: s.settings.research.cohort, players: Object.keys(s.players || {}).length, teams: s.teams.length,
         consented: yes.length, declined: parts.filter((p) => p.consent === false).length,
         preDone: yes.filter((p) => (p.progress || {}).pre === 'done').length, postDone: yes.filter((p) => (p.progress || {}).post === 'done').length,
-        engine: s.engine || null, engineMatches: !!(s.engine && s.engine.hash === this.engine.hash) });
+        edition: s.settings.edition || 'main',
+        engine: s.engine || null, engineMatches: !!(s.engine && s.engine.hash === (this.engines[s.settings.edition === 'umkm' ? 'umkm' : 'main'] || this.engine).hash) });
     }
     return out;
   }
@@ -244,15 +246,17 @@ class Research {
       for (const x of await this.store.researchIdentitiesFor(s.id)) if (consenting.has(x.research_id)) ridOf.set(x.email, x.research_id);
       const rid = (email) => (email && ridOf.get(email)) || '';
       const st = s.settings, R = st.research;
+      const E = engineFor(st.edition), umkm = E.EDITION === 'umkm';
+      const cur = this.engines[umkm ? 'umkm' : 'main'] || this.engine;
       // sessions
       const teamMode = s.teams.some((t) => t.members.length > 1) ? 'team' : 'individual';
-      T.sessions.push([s.id, iso(s.createdAt), 'main', R.group, R.cohort, crypto.createHash('sha256').update(this.secret + '|' + s.owner).digest('hex').slice(0, 10),
+      T.sessions.push([s.id, iso(s.createdAt), umkm ? 'umkm' : 'main', umkm ? 'IDR_thousand' : 'USD_thousand', R.group, R.cohort, crypto.createHash('sha256').update(this.secret + '|' + s.owner).digest('hex').slice(0, 10),
         s.mode, teamMode, s.teams.length, Object.keys(s.players).length, parts.length, st.rounds, st.preset, st.seed, st.randomness, st.failures, st.hints, st.unlocks, st.timerMin,
         st.competitor.on ? `${st.competitor.round}:${E.VERTICALS[st.competitor.vertical].id}` : 'off', st.regulation.on ? String(st.regulation.round) : 'off',
         st.funding.mode === 'boom' || st.funding.mode === 'winter' ? `${st.funding.mode}:${st.funding.round}` : st.funding.mode,
         E.buildParams(st).startCash, (st.marketK || [0, 0, 0]).map((x, v) => x || E.VERTICALS[v].m / 1000).join('|'),
         E.buildParams(st).p0, E.buildParams(st).q0, st.lang, (R.expectRounds || []).join('|'),
-        s.engine ? s.engine.version : 'unknown', s.engine ? s.engine.hash : '', this.engine.hash, !!(s.engine && s.engine.hash === this.engine.hash),
+        s.engine ? s.engine.version : 'unknown', s.engine ? s.engine.hash : '', cur.hash, !!(s.engine && s.engine.hash === cur.hash),
         SURVEYS.version, SURVEYS.status, s.status]);
       // participants
       for (const p of parts) {
@@ -291,6 +295,8 @@ class Research {
 
   exportRuns(s, allOk, rid, T) {
     const scored = this.game.scoredRunIndex(s);
+    const E = engineFor(s.settings.edition), umkm = E.EDITION === 'umkm', cellKey = cellKeyIn(E);
+    const blank = (x) => (umkm ? x : null);
     s.runs.forEach((run, ri) => {
       const markets = s.mode === 'multi' ? [E.replay(s.settings, s.teams.length, run.rounds)]
         : s.teams.map((t, i) => E.replay(s.settings, 1, ((run.teamRounds || [])[i] || []).map((d) => [d])));
@@ -304,17 +310,20 @@ class Research {
           const timing = tm || {};
           if (!h.admin) {
             T.round_decisions.push(base.concat([cellKey(d.primary), (d.secondary || []).map(cellKey).join('|'), d.price, d.rdPerf, d.rdCompat, d.rdEase, d.rdRel, !!d.trial,
-              d.ads, d.sales, d.refs, d.channels, d.qa, Math.round(d.capacityAdd || 0), d.equity, d.debt, d.community, d.univ, d.tp, d.os,
+              d.ads, d.sales, d.refs, d.channels, d.qa, Math.round(d.capacityAdd || 0), blank(d.hire || 0), d.equity, d.debt, d.community, d.univ, d.tp, d.os,
               Object.keys(d.responses || {}).map((k) => k + ':' + d.responses[k]).join('|'),
               iso(timing.openedAt), iso(timing.submittedAt),
               timing.openedAt && timing.submittedAt ? Math.round((timing.submittedAt - timing.openedAt) / 100) / 10 : null,
               timing.edits != null ? timing.edits : null, rid(timing.submittedBy)]));
           }
-          T.round_outcomes.push(base.concat([h.stage, Math.round(h.active), +h.adoption.toFixed(6)]).concat(h.N.map((x) => Math.round(x))).concat([
+          T.round_outcomes.push(base.concat([h.stage, Math.round(h.active), +h.adoption.toFixed(6),
+            +(umkm ? h.score || 0 : h.adoption).toFixed(6), blank(h.health)]).concat(h.N.map((x) => Math.round(x))).concat([
             Math.round(h.newFromP || 0), Math.round(h.newFromQ || 0), Math.round(h.fromBacklog || 0), Math.round(h.demand || 0), Math.round(h.sold || 0), h.capacity,
             +(h.util || 0).toFixed(4), Math.round(h.lostDemand || 0), Math.round(h.churnedNow || 0), Math.round(h.compTaken || 0), Math.round(h.price || 0), Math.round(h.unitCost || 0),
             Math.round(h.revenue || 0), Math.round(h.cashEnd), Math.round(h.equity || 0), Math.round(h.debt || 0), +(h.ownership || 0).toFixed(4),
-            ...h.wpV.map((x) => +x.toFixed(2)), +(h.risk || 0).toFixed(4), !!h.failed, h.chasmRound || null, !!h.admin, !!h.trimmed]));
+            ...h.wpV.map((x) => +x.toFixed(2)), +(h.risk || 0).toFixed(4), !!h.failed, h.chasmRound || null,
+            blank(h.staffNext), blank(Math.round(h.receivablesNext || 0)), blank(h.hours ? Math.round(h.hours.needed) : null), blank(h.hours ? Math.round(h.hours.available) : null),
+            blank(!!h.crunchNext), !!h.admin, !!h.trimmed]));
           (h.events || []).forEach((ev) => T.event_responses.push(base.concat([ev.type, ev.response, ev.cost || 0])));
         });
       });
@@ -324,11 +333,14 @@ class Research {
   async exportZip(sessionIds) {
     const T = await this.exportTables(sessionIds);
     const files = [];
-    const lockNote = this.engine.locked ? 'locked' : 'NOT LOCKED (shared/engine.js differs from shared/engine.lock.json)';
+    const lockNote = (e, f) => (e.locked ? 'locked' : `NOT LOCKED (shared/${f}.js differs from shared/${f}.lock.json)`);
+    const um = this.engines.umkm;
     files.push({ name: 'README.txt', data: [
       'Chasm & Curve research export (PRD Addendum B)',
       `Generated: ${new Date().toISOString()}`,
-      `Engine: ${this.engine.version} · ${this.engine.hash} · ${lockNote}`,
+      `Engine (main edition): ${this.engine.version} · ${this.engine.hash} · ${lockNote(this.engine, 'engine')}`,
+      ...(um ? [`Engine (UMKM Edition): ${um.version} · ${um.hash} · ${lockNote(um, 'engine-umkm')}`] : []),
+      'Editions: sessions.edition says which engine a session used; money columns are in thousands of sessions.money_unit.',
       `Survey content: ${SURVEYS.version} (${SURVEYS.status})${SURVEYS.status === 'draft' ? ' · DRAFT: items are placeholders, not validated scales. Do not use them for hypothesis tests.' : ''}`,
       `Consent text: ${SURVEYS.consent.version}`,
       `Sessions: ${T.sessions.length - 1}`,

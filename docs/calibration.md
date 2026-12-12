@@ -46,3 +46,49 @@ Rerun with `npm run calibrate` (about 5 seconds). `npm test` runs a smaller swee
 - Settings such as preset, rounds, events, market size, Bass p and q, and seed are session settings, not engine changes. They are recorded in the research export's `sessions` table.
 - To change the engine for a later study: bump `ENGINE_VERSION`, run `npm run calibrate`, update this report, then `node test/engine-lock.js --update`. Never do this between cohorts of one study.
 - Markets are rebuilt by replaying decisions. If the engine ever changes, older sessions would replay on the new engine. The research export flags this in `engine_matches_current`.
+
+---
+
+# UMKM Edition engine 0.1.0 (PRD Addendum A)
+
+`shared/engine-umkm.js` is a separate engine with the same API as `shared/engine.js`, its own `ENGINE_VERSION` and its own lock (`shared/engine-umkm.lock.json`). The main study engine 3.0.0 is unchanged. Run the checks with `npm run calibrate:umkm` (about 5 seconds); `npm test` runs them too.
+
+## What differs from the main engine
+
+Quarters instead of years, rupiah in thousands, a consumable product with repeat purchase, B2B and retail buyers who pay one quarter later, production paid before buyers pay, owner hours (each extra vertical targeted needs 30 more hours; staff add 45), stockouts that lose buyers instead of queueing them, a viral moment, a large order delivered the next quarter, and a score of volume-weighted reach × business health (1, 0.75 or 0.5). Running out of cash stops production for one quarter (a cash crunch); administration only follows when cash plus money owed to the business is below zero.
+
+## Changes made during calibration
+
+Each fix came from a scripted strategy behaving in a way the theory or a real food business would not:
+
+1. Growth was too slow to cross in 8 quarters: p, q and churn retuned.
+2. A temporary negative cash balance ended the game: replaced by the cash-crunch rule above.
+3. Funding was too generous and production took too many owner hours: both reduced.
+4. The large order was a trap even with a deposit: now delivered next quarter at twice recent volume, and a deposit halves the order and pays 40% up front.
+5. The first-quarter production estimate was zero with no sales history: it now assumes at least 60% of capacity.
+6. Targeting several verticals cost nothing extra: it now costs owner hours, which is what makes focus matter in a one-owner business.
+7. Mainstream buyers took half of them with half a whole product: the whole-product gate is now squared (`gatePow 2`).
+8. Cross-category word of mouth raised to 0.20 with a 0.30 reference bridge; Easy 0.24/0.34.
+
+## Results (1,500 random strategies per preset, 13 scripted strategies, 3 seeds)
+
+| Check | Easy | Standard | Hard (not offered) |
+| --- | --- | --- | --- |
+| C1 theory-aligned mean ≥ 1.5 × theory-ignoring | 12.4% vs 6.0% | 9.6% vs 5.2% | 6.6% vs 4.3% (fails 1.5×) |
+| C2 a beachhead crosses by quarter 7, before spray or early-only | | quarter 6; spray and early-only never | |
+| C3 no-capacity and over-scaling in the bottom three | pass | pass | pass |
+| C5 top 5% crossed and built the whole product | 96% / 97% | 97% / 93% | 85% / 91% (fails) |
+| C6 focus twin wins | 75% | 73% | 73% |
+| C6 whole-product twin wins | 71% | 65% | 62% (fails) |
+| C9 accepting the large order outright loses to asking for a deposit | 2.5% vs 10.5% | 2.2% vs 8.8% | 1.7% vs 5.6% |
+
+C4 (Easy ≥ Standard ≥ Hard) and C8 (replay determinism) pass. 17/17 counted checks pass. **Hard is not offered on the setup screen** (`OFFERED_PRESETS`), because its tighter money pushes the best random strategies towards early-market-only play. It stays defined so the harness keeps reporting it.
+
+Best scripted results on Standard: the culinary B2B beachhead reaches 14.8% and crosses in quarters 6–7; the household beachhead 8.8%, crossing in quarter 8 on two seeds. Early-market-only play (8.2%) still beats a slow bowling alley (7.8%) on average, so a team that never crosses can finish mid-table.
+
+## Findings for the pilot
+
+1. **The B2B beachhead dominates.** Business buyers order 45 pouches a quarter against 3 for a household, so volume-weighted reach rewards them. Expect strong teams to converge on culinary B2B. If that is too predictable, vary market sizes per session rather than changing the engine.
+2. **Working capital is the main trap.** In the browser walk-through, a team that spent the same large budget every quarter without watching production cash fell into a crunch cycle and finished in administration. The budget bar warns about this; facilitators should point to it in quarters 1–2.
+3. **The large order separates prepared from greedy play** by a factor of about 4 on every preset.
+4. **These are pilot values.** Every parameter is a placeholder until real MBA and UMKM cohorts have played. A retune needs version 0.2.0, a new run of this report and a new lock, and must not happen between cohorts of one study.

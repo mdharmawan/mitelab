@@ -1,7 +1,7 @@
 /* App shell: sign-in, routing, socket connection, home, setup and About screens. */
 (function () {
   'use strict';
-  const E = window.ChasmEngine;
+  const E = window.MC.E;   // the engine of the session or setup on screen (main or UMKM Edition)
   const MC = window.MC;
   const t = MC.t, esc = MC.esc;
   const app = document.getElementById('app');
@@ -266,7 +266,7 @@
         <div class="card path">
           <p class="eyebrow">${esc(t('home.practiceEyebrow'))}</p><h3>${esc(t('home.practiceTitle'))}</h3>
           <p>${esc(t('home.practiceBody'))}</p>
-          <button class="btn" data-act="practice">${esc(t('home.practiceButton'))}</button>
+          <div class="row"><button class="btn" data-act="practice">${esc(t('home.practiceButton'))}</button><button class="btn ghost" data-act="practice" data-edition="umkm">${esc(t('home.practiceUmkm'))}</button></div>
         </div>
         ${S.isInstructor ? `<div class="card path">
           <p class="eyebrow">${esc(t('home.instructorsEyebrow'))}</p><h3>${esc(t('home.createTitle'))}</h3>
@@ -283,13 +283,29 @@
   MC.fmtCode = fmtCode;
 
   // ---------------- instructor setup ----------------
-  function setupDefaults() {
-    const d = JSON.parse(JSON.stringify(E.DEFAULT_SETTINGS));
-    return Object.assign(d, { seed: Math.floor(Math.random() * 65536), lang: MC.lang, teamCount: 4, assign: 'self', autoRun: true, runOnTimeout: false, name: '', mode: 'multi',
-      research: { on: false, group: 'student', cohort: '', expectRounds: ((window.SURVEYS || {}).expectRoundsDefault || [1, 4, 7]).slice() } });
+  function setupDefaults(edition) {
+    const X = MC.engineFor(edition || 'main');
+    const d = JSON.parse(JSON.stringify(X.DEFAULT_SETTINGS));
+    const umkm = edition === 'umkm';
+    // UMKM Edition defaults (Addendum A10): single-player, Bahasa Indonesia, 8 quarters
+    return Object.assign(d, { edition: umkm ? 'umkm' : 'main', seed: Math.floor(Math.random() * 65536), lang: umkm ? 'id' : MC.lang, teamCount: 4, assign: 'self', autoRun: true, runOnTimeout: false,
+      name: '', mode: umkm ? 'single' : 'multi',
+      research: { on: false, group: umkm ? 'umkm' : 'student', cohort: '', expectRounds: ((window.SURVEYS || {}).expectRoundsDefault || [1, 4, 7]).slice() } });
+  }
+  // Switching edition keeps what the instructor typed (name, teams, research) and resets the game settings
+  function switchEdition(s, edition) {
+    const d = setupDefaults(edition);
+    d.name = s.name; d.teamCount = s.teamCount; d.assign = s.assign; d.autoRun = s.autoRun; d.runOnTimeout = s.runOnTimeout; d.seed = s.seed;
+    d.research = Object.assign({}, s.research, { group: s.research && s.research.group !== (s.edition === 'umkm' ? 'umkm' : 'student') ? s.research.group : d.research.group });
+    if (S.ui.setupFor) d.mode = s.mode;   // the mode cannot change once a session exists
+    return d;
   }
   MC.openSetup = function (fromSession) {
-    if (fromSession) { S.ui.setup = Object.assign(JSON.parse(JSON.stringify(S.view.settingsFull)), { name: S.view.session.name, mode: S.view.session.mode }); S.ui.setupFor = S.view.session.id; }
+    if (fromSession) {
+      const cur = JSON.parse(JSON.stringify(S.view.settingsFull));
+      const base = setupDefaults(cur.edition === 'umkm' ? 'umkm' : 'main');   // fills fields older sessions lack (edition, viral, largeOrder)
+      S.ui.setup = Object.assign(base, cur, { edition: cur.edition === 'umkm' ? 'umkm' : 'main', name: S.view.session.name, mode: S.view.session.mode }); S.ui.setupFor = S.view.session.id;
+    }
     else { S.ui.setup = setupDefaults(); S.ui.setupFor = null; }
   };
   function renderSetup() {
@@ -302,11 +318,15 @@
     const opt = (vals, cur, lab) => vals.map((v) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(lab ? lab(v) : v)}</option>`).join('');
     const rounds = []; for (let r = 2; r <= R; r++) rounds.push(r);
     const P = E.buildParams(E.normalizeSettings(s));
-    const presets = ['easy', 'standard', 'hard'];
+    const umkm = s.edition === 'umkm';
+    const presets = E.OFFERED_PRESETS || ['easy', 'standard', 'hard'];
+    const cashOpts = umkm ? [0, 100, 120, 150, 200, 300] : [0, 4, 5, 6, 8, 10];   // $M, or Rp juta
     return `<div><p class="eyebrow">${esc(t('setup.eyebrow'))}</p><h2>${esc(editing ? t('setup.editTitle') : t('setup.title'))}</h2><p class="muted" style="margin-top:6px">${esc(t('setup.lede'))}</p></div>
       <div class="setup-grid">
         <div class="card stack">
           <h3>${esc(t('setup.session'))}</h3>
+          <div class="field"><span class="lbl">${esc(t('setup.edition'))}</span><div class="seg" role="group">${['main', 'umkm'].map((m) => `<button type="button" data-act="set-edition" data-v="${m}" aria-pressed="${(s.edition || 'main') === m}" ${editing && S.view && S.view.session.status !== 'lobby' ? 'disabled' : ''}>${esc(t('edition.' + m))}</button>`).join('')}</div>
+            <p class="small muted">${esc(t('edition.' + (umkm ? 'umkm' : 'main') + '.desc'))}</p></div>
           <div class="field"><label for="st-name">${esc(t('setup.name'))}</label><input class="input" id="st-name" data-set="name" value="${esc(s.name || '')}" maxlength="80" placeholder="${esc(t('setup.namePh'))}"></div>
           <div class="field"><span class="lbl">${esc(t('setup.mode'))}</span><div class="seg" role="group">${['multi', 'single'].map((m) => `<button type="button" data-act="set-seg" data-k="mode" data-v="${m}" aria-pressed="${s.mode === m}" ${editing ? 'disabled' : ''}>${esc(t('mode.' + m))}</button>`).join('')}</div>
             <p class="small muted">${esc(t('mode.' + s.mode + '.desc'))}</p></div>
@@ -321,9 +341,9 @@
           <div class="field"><span class="lbl">${esc(t('setup.preset'))}</span><div class="seg" role="group">${presets.map((p) => `<button type="button" data-act="set-seg" data-k="preset" data-v="${p}" aria-pressed="${s.preset === p}">${esc(t('preset.' + p))}</button>`).join('')}</div>
             <p class="small muted">${esc(t('preset.' + s.preset + '.desc'))}</p></div>
           <div class="row">
-            <div class="field"><label for="st-rounds">${esc(t('setup.rounds'))}</label><select class="sel" id="st-rounds" data-set="rounds">${opt([8, 9, 10, 11, 12], s.rounds)}</select></div>
+            <div class="field"><label for="st-rounds">${esc(t('setup.rounds'))}</label><select class="sel" id="st-rounds" data-set="rounds">${opt(umkm ? [6, 7, 8, 9, 10, 11, 12] : [8, 9, 10, 11, 12], s.rounds)}</select></div>
             <div class="field"><label for="st-timer">${esc(t('setup.timer'))}</label><select class="sel" id="st-timer" data-set="timerMin">${opt([0, 4, 5, 6, 8, 10, 15], s.timerMin, (v) => (v ? t('setup.minutes', { n: v }) : t('common.off')))}</select></div>
-            <div class="field"><label for="st-cash">${esc(t('setup.cash'))}</label><select class="sel" id="st-cash" data-set="startCashM">${opt([0, 4, 5, 6, 8, 10], s.startCashM, (v) => (v ? MC.fmtK(v * 1000) : t('setup.presetValue', { v: MC.fmtK(E.buildParams(Object.assign({}, E.normalizeSettings(s), { startCashM: 0 })).startCash) })))}</select></div>
+            <div class="field"><label for="st-cash">${esc(t('setup.cash'))}</label><select class="sel" id="st-cash" data-set="startCashM">${opt(cashOpts, s.startCashM, (v) => (v ? MC.fmtK(v * 1000) : t('setup.presetValue', { v: MC.fmtK(E.buildParams(Object.assign({}, E.normalizeSettings(s), { startCashM: 0 })).startCash) })))}</select></div>
           </div>
           <label class="check"><input type="checkbox" id="st-hints" data-set="hints" ${s.hints ? 'checked' : ''}><span><b>${esc(t('setup.hints'))}</b><br><span class="small muted">${esc(t('setup.hintsDesc'))}</span></span></label>
           <label class="check"><input type="checkbox" id="st-unlocks" data-set="unlocks" ${s.unlocks ? 'checked' : ''}><span><b>${esc(t('setup.unlocks'))}</b><br><span class="small muted">${esc(t('setup.unlocksDesc'))}</span></span></label>
@@ -333,10 +353,14 @@
           <label class="check"><input type="checkbox" id="st-comp" data-set="competitor.on" ${s.competitor.on ? 'checked' : ''}><span><b>${esc(t('setup.competitor'))}</b></span></label>
           <div class="row"><div class="field"><label for="st-comp-r">${esc(t('setup.round'))}</label><select class="sel" id="st-comp-r" data-set="competitor.round">${opt(rounds, s.competitor.round)}</select></div>
             <div class="field"><label for="st-comp-v">${esc(t('setup.vertical'))}</label><select class="sel" id="st-comp-v" data-set="competitor.vertical">${opt([0, 1, 2], s.competitor.vertical, (v) => MC.vName(v))}</select></div></div>
-          <label class="check"><input type="checkbox" id="st-reg" data-set="regulation.on" ${s.regulation.on ? 'checked' : ''}><span><b>${esc(t('setup.regulation'))}</b></span></label>
+          ${umkm ? `<label class="check"><input type="checkbox" id="st-viral" data-set="viral.on" ${s.viral.on ? 'checked' : ''}><span><b>${esc(t('setup.viral'))}</b><br><span class="small muted">${esc(t('setup.viralDesc'))}</span></span></label>
+          <div class="field"><label for="st-viral-r">${esc(t('setup.round'))}</label><select class="sel" id="st-viral-r" data-set="viral.round">${opt(rounds, s.viral.round)}</select></div>
+          <label class="check"><input type="checkbox" id="st-order" data-set="largeOrder.on" ${s.largeOrder.on ? 'checked' : ''}><span><b>${esc(t('setup.largeOrder'))}</b><br><span class="small muted">${esc(t('setup.largeOrderDesc'))}</span></span></label>
+          <div class="field"><label for="st-order-r">${esc(t('setup.round'))}</label><select class="sel" id="st-order-r" data-set="largeOrder.round">${opt(rounds.slice(0, -1), s.largeOrder.round)}</select></div>`
+          : `<label class="check"><input type="checkbox" id="st-reg" data-set="regulation.on" ${s.regulation.on ? 'checked' : ''}><span><b>${esc(t('setup.regulation'))}</b></span></label>
           <div class="field"><label for="st-reg-r">${esc(t('setup.round'))}</label><select class="sel" id="st-reg-r" data-set="regulation.round">${opt(rounds, s.regulation.round)}</select></div>
           <div class="row"><div class="field"><label for="st-fund">${esc(t('setup.funding'))}</label><select class="sel" id="st-fund" data-set="funding.mode">${opt(['off', 'random', 'boom', 'winter'], s.funding.mode, (v) => t('funding.' + v))}</select></div>
-            ${s.funding.mode === 'boom' || s.funding.mode === 'winter' ? `<div class="field"><label for="st-fund-r">${esc(t('setup.round'))}</label><select class="sel" id="st-fund-r" data-set="funding.round">${opt(rounds.slice(0, -1), s.funding.round)}</select></div>` : ''}</div>
+            ${s.funding.mode === 'boom' || s.funding.mode === 'winter' ? `<div class="field"><label for="st-fund-r">${esc(t('setup.round'))}</label><select class="sel" id="st-fund-r" data-set="funding.round">${opt(rounds.slice(0, -1), s.funding.round)}</select></div>` : ''}</div>`}
           <label class="check"><input type="checkbox" id="st-fail" data-set="failures" ${s.failures ? 'checked' : ''}><span><b>${esc(t('setup.failures'))}</b><br><span class="small muted">${esc(t('setup.failuresDesc'))}</span></span></label>
         </div>
         <div class="card stack">
@@ -387,11 +411,12 @@
       case 'lang': setLang(el.dataset.v); return;
       case 'menu': S.ui.menuOpen = !S.ui.menuOpen; render(); return;
       case 'signout': await api('/api/auth/logout', {}); S.me = null; if (S.socket) { S.socket.close(); S.socket = null; } S.view = null; MC.go('#/'); render(); return;
-      case 'practice': { el.disabled = true; const r = await MC.emit('practice:create', { lang: MC.lang }); if (r.ok) { S.ui.briefStep = 0; S.view = r.view; MC.go('#/s/' + r.id); } else MC.toast(t('err.' + r.error)); return; }
+      case 'practice': { el.disabled = true; const r = await MC.emit('practice:create', { lang: MC.lang, edition: el.dataset.edition || (S.view && S.view.session && S.view.session.settings.edition) || 'main' }); if (r.ok) { S.ui.briefStep = 0; S.view = r.view; MC.go('#/s/' + r.id); } else MC.toast(t('err.' + r.error)); return; }
       case 'delete-me':
         if (S.ui.confirm !== 'delete-me') { S.ui.confirm = 'delete-me'; render(); return; }
         await api('/api/me/delete', {}); S.ui.confirm = null; S.me = null; if (S.socket) { S.socket.close(); S.socket = null; } MC.toast(t('home.deleted')); render(); return;
       case 'set-seg': S.ui.setup[el.dataset.k] = el.dataset.v; MC.renderKeepFocus(); return;
+      case 'set-edition': if ((S.ui.setup.edition || 'main') !== el.dataset.v) { S.ui.setup = switchEdition(S.ui.setup, el.dataset.v); MC.renderKeepFocus(); } return;
       case 'new-seed': S.ui.setup.seed = Math.floor(Math.random() * 65536); MC.renderKeepFocus(); return;
       case 'setup-create': {
         const s = S.ui.setup; el.disabled = true;
@@ -416,8 +441,9 @@
       if (k === 'seed') v = MC.clamp(Math.round(v), 0, 65535);
       setPath(S.ui.setup, k, v);
       const R = S.ui.setup.rounds;
-      ['competitor', 'regulation'].forEach((x) => { S.ui.setup[x].round = MC.clamp(S.ui.setup[x].round, 2, R); });
+      ['competitor', 'regulation', 'viral'].forEach((x) => { if (S.ui.setup[x]) S.ui.setup[x].round = MC.clamp(S.ui.setup[x].round, 2, R); });
       S.ui.setup.funding.round = MC.clamp(S.ui.setup.funding.round, 2, R - 1);
+      if (S.ui.setup.largeOrder) S.ui.setup.largeOrder.round = MC.clamp(S.ui.setup.largeOrder.round, 2, R - 1);
       MC.renderKeepFocus();
     }
   });
