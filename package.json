@@ -7,8 +7,9 @@
   "scripts": {
     "start": "node server/index.js",
     "dev": "DEV_LOGIN=1 node server/index.js",
-    "test": "node test/engine-lock.js && node test/compare.js && node test/mp.js && node test/i18n-check.js && node test/calibrate.js --quick && node test/research.js",
-    "calibrate": "node test/calibrate.js"
+    "test": "node test/engine-lock.js && node test/compare.js && node test/mp.js && node test/i18n-check.js && node test/calibrate.js --quick && node test/calibrate.js --umkm && node test/research.js && node test/umkm.js",
+    "calibrate": "node test/calibrate.js",
+    "calibrate:umkm": "node test/calibrate.js --umkm"
   },
   "engines": {
     "node": ">=20"

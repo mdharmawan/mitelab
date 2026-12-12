@@ -1,10 +1,25 @@
 /* Shared client helpers: language, formatting, charts, the market map. Exposes window.MC. */
 (function () {
   'use strict';
-  const E = window.ChasmEngine;
   const MC = (window.MC = window.MC || {});
   MC.S = MC.S || {}; // shared app state, filled in by main.js
-  const { VERTICALS, CATEGORIES, NCELL, cellV, cellC, cellIdx } = E;
+
+  // ---------------- edition (PRD Addendum A) ----------------
+  // Two engines with the same API: window.ChasmEngine (main, MITE Mesh) and window.ChasmEngineUMKM (UMKM Edition,
+  // MITE Rasa). MC.E always points at the engine of what is on screen: the open session, or the setup form.
+  MC.editionNow = function () {
+    const S = MC.S, v = S.view;
+    if (S.route && S.route.name === 'setup' && S.ui && S.ui.setup) return S.ui.setup.edition === 'umkm' ? 'umkm' : 'main';
+    if (S.ui && S.ui.setup && S.ui.setupFor && S.ui.staffTab === 'settings') return S.ui.setup.edition === 'umkm' ? 'umkm' : 'main';
+    if (v && v.session && v.session.settings && S.route && S.route.name === 'session') return v.session.settings.edition === 'umkm' ? 'umkm' : 'main';
+    return 'main';
+  };
+  MC.isUMKM = () => MC.editionNow() === 'umkm';
+  const engineOf = (ed) => (ed === 'umkm' && window.ChasmEngineUMKM ? window.ChasmEngineUMKM : window.ChasmEngine);
+  MC.engineFor = engineOf;
+  MC.E = new Proxy({}, { get: (_, k) => engineOf(MC.editionNow())[k], has: (_, k) => k in engineOf(MC.editionNow()) });
+  const E = MC.E;
+  const { NCELL, cellV, cellC, cellIdx } = window.ChasmEngine;   // the same grid in both editions
 
   // ---------------- language ----------------
   const LANGS = ['en', 'id'];
@@ -12,9 +27,33 @@
   MC.lang = 'en';
   MC.setLang = function (l) { MC.lang = LANGS.includes(l) ? l : 'en'; document.documentElement.lang = MC.lang; MC.resetTerms(); };
   // t('key', {var}) — Bahasa Indonesia falls back to English and the gap is logged (LANG-7)
+  // UMKM Edition: an explicit override in window.I18N_UMKM wins; otherwise the main text is adapted word by word
+  // (years → quarters, sites → customers, MITE Mesh → MITE Rasa, US$ → Rp)
+  const SUBST = {
+    en: [[/\bYears\b/g, 'Quarters'], [/\byears\b/g, 'quarters'], [/\bYear\b/g, 'Quarter'], [/\byear\b/g, 'quarter'], [/\byearly\b/g, 'quarterly'],
+      [/\bSites\b/g, 'Customers'], [/\bsites\b/g, 'customers'], [/\bsite\b/g, 'customer'], [/MITE Mesh/g, 'MITE Rasa'], [/\$K\b/g, 'Rp K'], [/\(\$\//g, '(Rp/']],
+    id: [[/\bTahun\b/g, 'Kuartal'], [/\btahun\b/g, 'kuartal'], [/\btahunan\b/g, 'kuartalan'], [/\bLokasi\b/g, 'Pelanggan'], [/\blokasi\b/g, 'pelanggan'],
+      [/MITE Mesh/g, 'MITE Rasa'], [/US\$/g, 'Rp']],
+  };
+  const umkmCache = new Map();
+  function umkmText(key) {
+    const U = window.I18N_UMKM || {};
+    const ov = (U[MC.lang] || {})[key];
+    if (ov != null) return ov;
+    if (MC.lang !== 'en' && (U.en || {})[key] != null && ((window.I18N || {})[MC.lang] || {})[key] == null) return U.en[key];
+    const ck = MC.lang + '|' + key;
+    if (umkmCache.has(ck)) return umkmCache.get(ck);
+    const pack = (window.I18N || {})[MC.lang] || {};
+    let s = pack[key] != null ? pack[key] : ((window.I18N || {}).en || {})[key];
+    if (s == null) return null;
+    // adapt words outside {placeholders} only, so {year} stays a placeholder
+    s = s.split(/(\{\w+\})/).map((part) => (/^\{\w+\}$/.test(part) ? part : (SUBST[MC.lang] || SUBST.en).reduce((x, [re, to]) => x.replace(re, to), part))).join('');
+    umkmCache.set(ck, s);
+    return s;
+  }
   MC.t = function (key, vars) {
     const pack = (window.I18N || {})[MC.lang] || {};
-    let s = pack[key];
+    let s = MC.isUMKM() ? umkmText(key) : pack[key];
     if (s == null) {
       s = ((window.I18N || {}).en || {})[key];
       if (MC.lang !== 'en' && !missing.has(key)) { missing.add(key); console.warn('[i18n] missing', MC.lang, key); }
@@ -43,9 +82,22 @@
   MC.fmtN = (n) => Math.round(n || 0).toLocaleString(loc());
   MC.fmtDec = (n, d) => (n || 0).toLocaleString(loc(), { minimumFractionDigits: d, maximumFractionDigits: d });
   MC.fmtPct = (x, d) => MC.fmtDec((x || 0) * 100, d == null ? 1 : d) + '%';
-  // Money stays in US dollars; units follow the language ($6.00M / US$6,00 jt)
+  // Money stays in US dollars; units follow the language ($6.00M / US$6,00 jt).
+  // UMKM Edition (UMKM-3): rupiah, amounts in thousands of rupiah (Rp150 jt / Rp150 mn, Rp1,25 M / Rp1.25 bn)
+  function fmtRpK(k) {
+    const neg = k < 0; k = Math.abs(k);
+    const id = MC.lang === 'id';
+    let s;
+    if (k >= 1e6) { const b = k / 1e6; s = 'Rp' + MC.fmtDec(b, b >= 100 ? 0 : b >= 10 ? 1 : 2) + (id ? ' M' : ' bn'); }
+    else if (k >= 1000) { const m = k / 1000; s = 'Rp' + MC.fmtDec(m, m >= 100 ? 0 : m >= 10 ? 1 : 2) + (id ? ' jt' : ' mn'); }
+    else s = k < 0.5 ? 'Rp0' : 'Rp' + MC.fmtN(k) + (id ? ' rb' : 'K');
+    return (neg ? '−' : '') + s;
+  }
+  MC.moneyUnitK = () => (MC.isUMKM() ? (MC.lang === 'id' ? 'Rp rb' : 'Rp K') : MC.lang === 'id' ? 'rb' : '$K');
+  MC.moneyUnit = () => (MC.isUMKM() ? 'Rp' : MC.lang === 'id' ? 'US$' : '$');
   MC.fmtK = function (k) {
     k = k || 0;
+    if (MC.isUMKM()) return fmtRpK(k);
     const neg = k < 0; k = Math.abs(k);
     let s;
     const id = MC.lang === 'id';
@@ -53,7 +105,7 @@
     else s = (id ? 'US$' : '$') + MC.fmtN(k) + (id ? ' rb' : 'K');
     return (neg ? '−' : '') + s;
   };
-  MC.fmtUSD = (d) => (MC.lang === 'id' ? 'US$' : '$') + MC.fmtN(d);
+  MC.fmtUSD = (d) => (MC.isUMKM() ? 'Rp' : MC.lang === 'id' ? 'US$' : '$') + MC.fmtN(d);
   MC.clamp = (x, a, b) => Math.max(a, Math.min(b, x));
   MC.niceCeil = function (x) {
     if (x <= 0) return 1000;
@@ -61,9 +113,9 @@
     for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= x) return m * p;
     return 10 * p;
   };
-  MC.vName = (v) => MC.t('vert.' + VERTICALS[v].id);
-  MC.vShort = (v) => MC.t('vert.' + VERTICALS[v].id + '.short');
-  MC.cName = (c) => MC.t('cat.' + CATEGORIES[c].id);
+  MC.vName = (v) => MC.t('vert.' + E.VERTICALS[v].id);
+  MC.vShort = (v) => MC.t('vert.' + E.VERTICALS[v].id + '.short');
+  MC.cName = (c) => MC.t('cat.' + E.CATEGORIES[c].id);
   MC.cellName = (i) => MC.vShort(cellV(i)) + ' · ' + MC.cName(cellC(i));
   MC.stageName = (st) => MC.t('stage.' + (st || 'introduction'));
   MC.teamName = (t) => (t && t.name) || MC.t('team.default', { n: t ? t.n : '?' });
@@ -87,7 +139,7 @@
   MC.hash = hash;
   function mapGeometry(P) {
     const W = 1000, labelW = 128, top = 58, gap = 34, H = 480;
-    const colW0 = CATEGORIES.map((c) => 0.5 * 0.2 + 0.5 * c.share);
+    const colW0 = E.CATEGORIES.map((c) => 0.5 * 0.2 + 0.5 * c.share);
     const usable = W - labelW - gap - 8;
     const colW = colW0.map((x) => x * usable);
     const xs = []; let x = labelW;
@@ -106,7 +158,7 @@
     const prim = opts.primary, sec = opts.secondary || [];
     const sp = 13;
     let s = `<svg viewBox="0 0 ${G.W} ${G.H}" role="group" aria-label="${MC.esc(MC.t('map.aria'))}">`;
-    CATEGORIES.forEach((C, c) => {
+    E.CATEGORIES.forEach((C, c) => {
       const cx = G.xs[c] + G.colW[c] / 2;
       const nm = MC.cName(c);
       s += `<text x="${cx}" y="22" text-anchor="middle" font-size="${c === 0 || nm.length > 16 ? 14 : 18}" font-weight="700" fill="var(--ink)">${MC.esc(nm)}</text>`;
@@ -118,12 +170,12 @@
     s += `<rect x="${cx0 + 2}" y="${cy0}" width="${G.gap - 4}" height="${cy1 - cy0}" rx="6" fill="var(--chasm)"/>`;
     s += `<path d="${crack}" stroke="var(--danger)" stroke-width="1.5" fill="none" opacity=".7"/>`;
     s += `<text x="${cx0 + G.gap / 2}" y="${cy1 + 24}" text-anchor="middle" font-size="16" font-weight="700" letter-spacing="2" fill="var(--danger)">${MC.esc(MC.t('map.chasm').toUpperCase())}</text>`;
-    VERTICALS.forEach((V, v) => {
+    E.VERTICALS.forEach((V, v) => {
       const y = G.ys[v], h = G.rowH[v];
       s += `<text x="0" y="${y + 24}" font-size="19" font-weight="700" fill="var(--ink)">${MC.esc(MC.vShort(v))}</text>`;
       s += `<text x="0" y="${y + 46}" font-size="14" fill="var(--ink-3)" font-family="IBM Plex Mono, monospace">${MC.esc(MC.t('map.ksites', { n: MC.fmtN(P.mV[v] / 1000) }))}</text>`;
       if (opts.rivalV === v) s += `<g transform="translate(0 ${y + 58})"><rect width="104" height="26" rx="13" fill="var(--danger-soft)"/><text x="52" y="18" text-anchor="middle" font-size="14" font-weight="700" fill="var(--danger)">${MC.esc(MC.t('map.rival'))}</text></g>`;
-      CATEGORIES.forEach((C, c) => {
+      E.CATEGORIES.forEach((C, c) => {
         const i = cellIdx(v, c), x = G.xs[c], w = G.colW[c];
         const m = P.mV[v] * C.share;
         const pen = MC.clamp(N[i] / m, 0, 1), rpen = NR ? MC.clamp(NR[i] / m, 0, 1 - pen) : 0;

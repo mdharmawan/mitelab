@@ -33,6 +33,16 @@ MITE stands for **Management of Innovation, Technology, and Entrepreneurship**.
   - Survey items and consent text live in `public/content/surveys.js`. They are **drafts** until replaced with the validated scales and the ethics-approved wording.
 - **Locked engine**: the study runs on engine 3.0.0. `npm test` fails if `shared/engine.js` changes without a new version and lock, and every session records the engine it was created with. See [docs/calibration.md](docs/calibration.md).
 
+## UMKM Edition (pilot)
+
+A second edition for small-business programs and MBA classes (PRD Addendum A). The player runs a small food business selling MITE Rasa, a ready-to-cook spice paste, over 8 quarters in rupiah. It adds repeat purchase, payment delays from business buyers, production paid up front, owner hours and hiring, a viral moment, a large order and a five-box growth canvas. The score is volume-weighted reach × business health.
+
+To run it: **Set up a session → Edition → UMKM Edition**. Single-player and Bahasa Indonesia are the defaults; Easy and Standard are offered. Students can also try **Practice the UMKM Edition** from the home page. Research mode works the same way; the export records `sessions.edition = umkm` and money in thousands of rupiah.
+
+The edition has its own engine (`shared/engine-umkm.js`, version 0.1.0) and lock (`shared/engine-umkm.lock.json`); the main study engine 3.0.0 is untouched. Calibration: `npm run calibrate:umkm`, results in `docs/calibration.md`. Text overrides live in `public/i18n/umkm.js`.
+
+Pilot scope, compared with Addendum A: Google sign-in is still required (UMKM-5 is not built), raw-material and seasonal-peak events are not built, and decision screens keep the tabbed layout on phones rather than one group per screen.
+
 ## Deploy on Render (about US$13/month)
 
 You need: this repo on GitHub, a Render account, and a Google Cloud project.
@@ -108,7 +118,7 @@ server/research.js   Research mode: consent, pseudonymous ids, surveys, interact
 server/research-schema.js  Research tables and data dictionary (one definition for both)
 server/engine-info.js      Engine fingerprint and lock check (shared/engine.lock.json)
 public/              Single-page client (no build step): js/, i18n/, content/, styles.css
-test/                Engine lock, equivalence, multiplayer balance, i18n coverage, calibration (calibrate.js), research mode
+test/                Engine locks, equivalence, multiplayer balance, i18n coverage, calibration (calibrate.js, --umkm), research mode, UMKM end to end
 docs/calibration.md  Calibration results and the engine lock decision
 render.yaml          Render blueprint
 ```
@@ -121,4 +131,4 @@ Markets are never stored directly. The server stores every team's decisions per 
 - Parameter values are design defaults from the PRD, balance-tested with scripted strategies. They need calibration in a pilot.
 - PDF export uses the browser's print dialog ("Save as PDF").
 - Not yet built (PRD "Should"/"Could"): team sandbox reruns (INS-10), LMS integration. The pre/post concept quiz runs inside research mode.
-- Research mode not yet built (Addendum B): random assignment of experimental conditions (RES-5), the 30- and 90-day follow-up (RES-8), and the UMKM Edition.
+- Research mode not yet built (Addendum B): random assignment of experimental conditions (RES-5) and the 30- and 90-day follow-up (RES-8).

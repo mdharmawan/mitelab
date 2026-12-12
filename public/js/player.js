@@ -1,24 +1,32 @@
 /* Player screens: lobby, briefing, events, decisions, results, team debrief. */
 (function () {
   'use strict';
-  const E = window.ChasmEngine;
+  const E = window.MC.E;   // the engine of the session or setup on screen (main or UMKM Edition)
   const MC = window.MC;
   const t = MC.t, esc = MC.esc, S = MC.S;
-  const { VERTICALS, CATEGORIES, NCELL, cellV, cellC, cellIdx } = E;
+  const { NCELL, cellV, cellC, cellIdx } = window.ChasmEngine;   // same grid in both editions
   const fmtN = (n) => MC.fmtN(n), fmtK = (k) => MC.fmtK(k), fmtUSD = (d) => MC.fmtUSD(d), fmtPct = (x, d) => MC.fmtPct(x, d);
 
   const BRIEF_KEY = (id) => 'mite-brief-' + id;
   const briefSeen = (id) => { try { return localStorage.getItem(BRIEF_KEY(id)) === '1'; } catch (e) { return !!S.ui['brief' + id]; } };
   const setBriefSeen = (id) => { S.ui['brief' + id] = true; try { localStorage.setItem(BRIEF_KEY(id), '1'); } catch (e) { /* ok */ } };
 
-  const GROUPS = [
+  const GROUPS_MAIN = [
     { id: 'targeting', advisor: 'sol', levers: [] },
     { id: 'prod', advisor: 'kiri', levers: ['price', 'rdPerf', 'rdCompat', 'rdEase', 'rdRel', 'trial'] },
     { id: 'mkt', advisor: 'dev', levers: ['ads', 'sales', 'refs', 'channels'] },
     { id: 'ops', advisor: 'ines', levers: ['capacityAdd', 'qa', 'equity', 'debt'] },
     { id: 'eco', advisor: 'ama', levers: ['community', 'univ', 'tp', 'os'] },
   ];
-  MC.GROUPS = GROUPS;
+  // UMKM Edition (Addendum A6): four groups; whole-product items sit with the product, community with selling
+  const GROUPS_UMKM = [
+    { id: 'targeting', advisor: 'sol', levers: [] },
+    { id: 'prod', advisor: 'kiri', levers: ['price', 'rdPerf', 'rdRel', 'rdCompat', 'rdEase', 'trial', 'tp', 'os'] },
+    { id: 'mkt', advisor: 'dev', levers: ['ads', 'sales', 'refs', 'channels', 'community'] },
+    { id: 'ops', advisor: 'ines', levers: ['capacityAdd', 'qa', 'hire', 'equity', 'debt'] },
+  ];
+  const groups = () => (MC.isUMKM() ? GROUPS_UMKM : GROUPS_MAIN);
+  Object.defineProperty(MC, 'GROUPS', { get: groups, configurable: true });
   const LEVERS = {
     price: { kind: 'price', theory: 'relAdv', lag: 'now' }, rdPerf: { kind: 'k', theory: 'relAdv', lag: 'next' },
     rdCompat: { kind: 'k', theory: 'compat', lag: 'next' }, rdEase: { kind: 'k', theory: 'complexity', lag: 'next' },
@@ -29,6 +37,7 @@
     equity: { kind: 'cap', theory: 'runway', lag: 'now' }, debt: { kind: 'cap', theory: 'runway', lag: 'now' },
     community: { kind: 'k', theory: 'communityQ', lag: 'next' }, univ: { kind: 'k', theory: 'wholeProduct', lag: 'two' },
     tp: { kind: 'k', theory: 'wholeProduct', lag: 'next' }, os: { kind: 'k', theory: 'complexity', lag: 'next' },
+    hire: { kind: 'count', theory: 'ownerHours', lag: 'next' },   // UMKM Edition
   };
   MC.LEVERS = LEVERS;
 
@@ -196,8 +205,9 @@
 
   // ---------------- events ----------------
   function eventCopy(ev) {
-    const vars = { vertical: ev.vertical != null ? MC.vName(ev.vertical) : '', verticalShort: ev.vertical != null ? MC.vShort(ev.vertical) : '', compat: ev.compat != null ? Math.round(ev.compat) : '' };
-    return { kicker: t('event.' + ev.type + '.kicker'), h: t('event.' + ev.type + '.head', vars), d: t('event.' + ev.type + '.brief', vars) };
+    const vars = { vertical: ev.vertical != null ? MC.vName(ev.vertical) : '', verticalShort: ev.vertical != null ? MC.vShort(ev.vertical) : '', compat: ev.compat != null ? Math.round(ev.compat) : '',
+      units: ev.units != null ? fmtN(ev.units) : '', half: ev.units != null ? fmtN(Math.round(ev.units / 2)) : '' };
+    return { kicker: t('event.' + ev.type + '.kicker'), h: t('event.' + ev.type + '.head', vars), d: t('event.' + ev.type + '.brief', vars), vars };
   }
   MC.eventCopy = eventCopy;
   function renderEvents(ackKey) {
@@ -213,7 +223,7 @@
           const c = eventCopy(ev);
           return `<section><p class="eyebrow">${esc(c.kicker)}</p><h2 class="headline">${esc(c.h)}</h2><p class="dek">${esc(c.d)}</p>
             <div class="choices" role="radiogroup" aria-label="${esc(t('event.response'))}">${ev.responses.map((o) => `<button class="choice" role="radio" data-act="respond" data-ev="${ev.type}" data-id="${o.id}" aria-checked="${resp[ev.type] === o.id}" aria-pressed="${resp[ev.type] === o.id}">
-              <span class="t">${esc(t('event.' + ev.type + '.' + o.id))}</span><span class="c">${esc(o.cost ? t('event.costs', { k: fmtK(o.cost) }) : t('event.noCost'))}</span><span class="dd">${esc(t('event.' + ev.type + '.' + o.id + '.desc'))}</span></button>`).join('')}</div></section>`;
+              <span class="t">${esc(t('event.' + ev.type + '.' + o.id))}</span><span class="c">${esc(o.cost ? t('event.costs', { k: fmtK(o.cost) }) : t('event.noCost'))}</span><span class="dd">${esc(t('event.' + ev.type + '.' + o.id + '.desc', c.vars))}</span></button>`).join('')}</div></section>`;
         }).join('')}</div>
         <div class="row" style="margin-top:24px"><p class="small muted">${esc(t('event.costNote'))}</p><div class="spacer"></div>
           <button class="btn primary" data-act="events-done" data-key="${esc(ackKey)}" ${allChosen ? '' : 'disabled'}>${esc(allChosen ? t('event.toDecisions') : t('event.chooseEach'))}</button></div>
@@ -236,9 +246,10 @@
     if (group === 'prod') {
       const uc = E.unitCost(g);
       const pv = d.primary == null ? 0 : cellV(d.primary);
-      const wtpEM = CATEGORIES[2].wtp * VERTICALS[pv].wtp * (1 - g.P.osWtpCut * g.eco.os / 100);
-      return { fact: esc(t('adv.prod.fact', { uc: fmtUSD(uc), v: MC.vShort(pv), em: fmtUSD(wtpEM), ea: fmtUSD(CATEGORIES[1].wtp * VERTICALS[pv].wtp) })),
-        tip: esc(dv.compatV[pv] < 50 ? t('adv.prod.compatTip', { v: MC.vShort(pv), c: Math.round(dv.compatV[pv]), r: Math.round(dv.rel) }) : t('adv.prod.priceTip')) };
+      const wtpEM = E.CATEGORIES[2].wtp * E.VERTICALS[pv].wtp * (1 - g.P.osWtpCut * g.eco.os / 100);
+      const fact = esc(t('adv.prod.fact', { uc: fmtUSD(uc), v: MC.vShort(pv), em: fmtUSD(wtpEM), ea: fmtUSD(E.CATEGORIES[1].wtp * E.VERTICALS[pv].wtp) }));
+      if (MC.isUMKM() && dv.wpV[pv] < E.wpThresholdFor(g.P, pv)) return { fact, tip: esc(t('adv.eco.fact', { wp: dv.wpV.map((x, v) => `${MC.vShort(v)} ${Math.round(x)}`).join(' · '), thr: E.wpThresholdFor(g.P, 0), home: E.wpThresholdFor(g.P, 2) }) + ' ' + t('adv.eco.tip')) };
+      return { fact, tip: esc(dv.compatV[pv] < 50 ? t('adv.prod.compatTip', { v: MC.vShort(pv), c: Math.round(dv.compatV[pv]), r: Math.round(dv.rel) }) : t('adv.prod.priceTip')) };
     }
     if (group === 'mkt') {
       const fact = last && !last.admin ? t('adv.mkt.fact', { p: fmtN(last.newFromP), q: fmtN(last.newFromQ) }) : t('adv.mkt.none');
@@ -248,7 +259,8 @@
     if (group === 'ops') {
       const caps = E.fundingCaps(g);
       const fact = last ? t('adv.ops.fact', { cap: fmtN(g.capacity), dem: fmtN(last.demand), eq: fmtK(caps.equity) }) : t('adv.ops.start', { cap: fmtN(g.capacity), cash: fmtK(g.cash) });
-      const tip = last && last.demand > g.capacity ? t('adv.ops.shortTip') : t('adv.ops.tip');
+      let tip = last && last.demand > g.capacity ? t('adv.ops.shortTip') : t('adv.ops.tip');
+      if (MC.isUMKM()) { const h = E.ownerHours(g, decisionPreview(team, g)); if (h.needed > h.available) tip = t('adv.ops.hoursTip', { need: h.needed, have: h.available, pct: fmtPct(h.factor, 0) }); }
       return { fact: esc(fact), tip: esc(tip) };
     }
     const wp = dv.wpV.map((x, v) => `${MC.vShort(v)} ${Math.round(x)}`).join(' · ');
@@ -257,12 +269,14 @@
 
   // ---------------- decide ----------------
   function groupSpend(gid, d, P) {
-    const gr = GROUPS.find((x) => x.id === gid);
+    const gr = groups().find((x) => x.id === gid);
+    if (!gr) return '';
     let k = 0;
     for (const key of gr.levers) {
       if (key === 'price' || key === 'equity' || key === 'debt') continue;
       if (key === 'trial') { if (d.trial) k += P.trialCost; continue; }
       if (key === 'capacityAdd') { k += (d.capacityAdd || 0) * P.capCost / 1000; continue; }
+      if (key === 'hire') { k += (d.hire || 0) * (P.hireCost || 0); continue; }
       k += d[key] || 0;
     }
     return k ? fmtK(k) : '';
@@ -281,13 +295,16 @@
         <p class="desc">${esc(desc)}</p>${meta}</div>`;
     }
     let max, unit, val = d[key] || 0, extra = '';
+    if (L.kind === 'k' && MC.isUMKM() && key === 'tp') extra = `<p class="desc">${esc(t('lever.tp.wp', { wp: Math.round(E.derived(g, d).wpV[d.primary == null ? 0 : cellV(d.primary)]), thr: E.wpThresholdFor(g.P, d.primary == null ? 0 : cellV(d.primary)) }))}</p>`;
     const P = g.P;
-    if (L.kind === 'price') { max = 12000; unit = MC.lang === 'id' ? 'US$' : '$'; const uc = E.unitCost(g); extra = `<p class="desc">${esc(t('lever.price.cost', { uc: fmtUSD(uc) }))} ${val < uc ? `<b>${esc(t('lever.price.below', { uc: fmtUSD(uc) }))}</b>` : ''}</p>`; }
+    if (L.kind === 'price') { max = E.PRICE_MAX || 12000; unit = MC.moneyUnit(); const uc = E.unitCost(g); extra = `<p class="desc">${esc(t('lever.price.cost', { uc: fmtUSD(uc) }))} ${val < uc ? `<b>${esc(t('lever.price.below', { uc: fmtUSD(uc) }))}</b>` : ''}</p>`; }
     else if (L.kind === 'sites') { max = Math.max(5000, MC.niceCeil((b.available - b.spend + val * P.capCost / 1000) * 1000 / P.capCost)); unit = t('unit.sites'); extra = `<p class="desc">${esc(t('lever.capacity.extra', { cost: fmtK(val * P.capCost / 1000), next: fmtN(g.capacity + val) }))}</p>`; }
-    else if (L.kind === 'cap') { const cap = key === 'equity' ? b.caps.equity : b.caps.debt; max = Math.max(1, cap); unit = MC.lang === 'id' ? 'rb' : '$K';
+    else if (L.kind === 'count') { max = P.maxHire || 3; unit = t('unit.people');
+      extra = `<p class="desc">${esc(t('lever.hire.extra', { staff: g.staff || 0, cost: fmtK(P.staffCost || 0), hours: P.staffHours || 0 }))}</p>`; }
+    else if (L.kind === 'cap') { const cap = key === 'equity' ? b.caps.equity : b.caps.debt; max = Math.max(1, cap); unit = MC.moneyUnitK();
       extra = `<p class="desc">${esc(t('lever.limit', { k: fmtK(cap) }))}${key === 'equity' ? ' ' + esc(t('lever.ownership', { p: fmtPct(g.ownership, 0) })) : g.debtBal ? ' ' + esc(t('lever.balance', { k: fmtK(g.debtBal) })) : ''}</p>`; }
-    else { max = Math.max(1000, MC.niceCeil(Math.max(b.available, val))); unit = MC.lang === 'id' ? 'rb' : '$K'; }
-    const pos = L.kind === 'price' ? val / max * 1000 : Math.sqrt(MC.clamp(val / max, 0, 1)) * 1000;
+    else { max = Math.max(1000, MC.niceCeil(Math.max(b.available, val))); unit = MC.moneyUnitK(); }
+    const pos = L.kind === 'price' || L.kind === 'count' ? val / max * 1000 : Math.sqrt(MC.clamp(val / max, 0, 1)) * 1000;
     return `<div class="lever ${locked ? 'locked' : ''}"><div class="name"><label for="lv-${key}">${esc(name)}</label></div>
       <div class="numin"><span>${esc(unit)}</span><input id="lv-${key}" inputmode="numeric" data-lever="${key}" value="${Math.round(val)}" ${dis} aria-describedby="ds-${key}"></div>
       <input class="slider" type="range" min="0" max="1000" step="1" value="${Math.round(pos)}" data-slider="${key}" data-max="${max}" data-kind="${L.kind}" ${dis} aria-label="${esc(name)}">
@@ -324,7 +341,8 @@
     const d = team.draft || {};
     const R = session.settings.rounds, act = actFor(g.round, R);
     const canEdit = !team.submitted && !session.paused;
-    const tab = S.ui.tab, gr = GROUPS.find((x) => x.id === tab);
+    if (!groups().some((x) => x.id === S.ui.tab)) S.ui.tab = 'targeting';
+    const tab = S.ui.tab, gr = groups().find((x) => x.id === tab);
     const sc = g.schedule.competitor;
     const rivalV = sc && g.round >= sc.round ? sc.vertical : null;
     let panel;
@@ -349,7 +367,7 @@
           ${session.mode === 'multi' ? scoreboard() : ''}
         </div>
         <div class="col">
-          <div class="tabs" role="tablist" aria-label="${esc(t('decide.groups'))}">${GROUPS.map((x) => `<button class="tab" role="tab" data-act="tab" data-tab="${x.id}" aria-selected="${x.id === tab}">${esc(t('group.' + x.id))}<span class="amt" data-gspend="${x.id}">${groupSpend(x.id, d, g.P)}</span></button>`).join('')}</div>
+          <div class="tabs" role="tablist" aria-label="${esc(t('decide.groups'))}">${groups().map((x) => `<button class="tab" role="tab" data-act="tab" data-tab="${x.id}" aria-selected="${x.id === tab}">${esc(t('group.' + x.id))}<span class="amt" data-gspend="${x.id}">${groupSpend(x.id, d, g.P)}</span></button>`).join('')}</div>
           <div class="card stack">
             ${advisorBlock(gr.advisor, advisorLine(tab, team, g), session.settings.hints)}
             <div role="tabpanel" aria-label="${esc(t('group.' + tab))}">${panel}</div>
@@ -379,12 +397,19 @@
     const d = decisionPreview(team, g), b = E.budget(g, d);
     const over = !b.ok;
     const pct = b.available > 0 ? MC.clamp(b.spend / b.available, 0, 1) * 100 : 100;
-    const fixed = g.P.fixedOverhead + g.capacity * g.P.capUpkeep / 1000 + g.debtBal * g.P.debtRate + g.bridgeBal * 0.2;
+    const umkm = MC.isUMKM();
+    const fixed = umkm ? E.fixedCosts(g) : g.P.fixedOverhead + g.capacity * g.P.capUpkeep / 1000 + g.debtBal * g.P.debtRate + g.bridgeBal * 0.2;
     m.className = 'meter' + (over ? ' over' : '');
-    let warn = '';
-    if (!over && b.left + (g.lastRevenue || 0) * 0.4 < fixed) warn = `<p class="note warn small" style="margin-top:6px">${esc(t('budget.warn', { left: fmtK(b.left), fixed: fmtK(fixed) }))}</p>`;
+    let warn = '', extra = '';
+    if (umkm) {
+      // UMKM Edition: production is paid before buyers pay, and every lever needs the owner's time (Addendum A7)
+      const prod = E.productionCash(g, d), h = E.ownerHours(g, d);
+      extra = `<span>${esc(t('budget.production'))} <b>${fmtK(prod)}</b></span><span class="${h.needed > h.available ? 'neg' : ''}">${esc(t('budget.hours'))} <b>${h.needed}/${h.available}</b></span>`;
+      if (!over && b.left < fixed + prod) warn = `<p class="note warn small" style="margin-top:6px">${esc(t('budget.warnUmkm', { left: fmtK(b.left), need: fmtK(fixed + prod) }))}</p>`;
+      if (h.needed > h.available) warn += `<p class="note warn small" style="margin-top:6px">${esc(t('budget.hoursWarn', { pct: fmtPct(h.factor, 0) }))}</p>`;
+    } else if (!over && b.left + (g.lastRevenue || 0) * 0.4 < fixed) warn = `<p class="note warn small" style="margin-top:6px">${esc(t('budget.warn', { left: fmtK(b.left), fixed: fmtK(fixed) }))}</p>`;
     m.innerHTML = `<div class="lbls"><span>${esc(t('budget.available'))} <b>${fmtK(b.available)}</b></span><span>${esc(t('budget.allocated'))} <b>${fmtK(b.spend)}</b></span>
-      <span>${esc(over ? t('budget.over') : t('budget.left'))} <b>${fmtK(Math.abs(b.left))}</b></span><span>${esc(t('budget.fixed'))} <b>${fmtK(fixed)}</b></span></div>
+      <span>${esc(over ? t('budget.over') : t('budget.left'))} <b>${fmtK(Math.abs(b.left))}</b></span><span>${esc(t('budget.fixed'))} <b>${fmtK(fixed)}</b></span>${extra}</div>
       <div class="bar" role="progressbar" aria-label="${esc(t('budget.allocated'))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><div class="fill" style="width:${pct}%"></div></div>${warn}`;
     const btn = document.getElementById('submit-btn');
     const noTarget = team.draft == null || team.draft.primary == null;
@@ -414,7 +439,7 @@
   }
 
   // ---------------- results ----------------
-  const DRIVER_TERM = { p: 'bassP', q: 'bassQ', backlog: 'leadTime', gate: 'wholeProduct', chasm: 'chasm', price: 'relAdv', capacity: 'tornado', churn: 'retention', competitor: 'wpDefence', admin: 'runway' };
+  const DRIVER_TERM = { p: 'bassP', q: 'bassQ', backlog: 'leadTime', gate: 'wholeProduct', chasm: 'chasm', price: 'relAdv', capacity: 'tornado', churn: 'retention', competitor: 'wpDefence', admin: 'runway', crunch: 'runway' };
   function driverCopy(dr, r) {
     const vars = { n: fmtN(dr.value), p: fmtN(r.newFromP), q: fmtN(r.newFromQ), demand: fmtN(r.demand), capacity: fmtN(r.capacity), price: fmtUSD(r.price || 0) };
     const why = dr.key === 'churn' && r.churnRate > 0.05 ? t('driver.churn.whyFail', vars) : t('driver.' + dr.key + '.why', vars);
@@ -425,7 +450,7 @@
     const top = r.drivers[0] ? r.drivers[0].key : null;
     const vMax = r.emPen.indexOf(Math.max.apply(null, r.emPen));
     let k = 'default';
-    if (r.admin) k = 'admin'; else if (r.adminNext) k = 'broke'; else if (r.chasmRound === r.round) k = 'crossed';
+    if (r.admin) k = 'admin'; else if (r.adminNext) k = 'broke'; else if (r.crunchNext) k = 'crunch'; else if (r.chasmRound === r.round) k = 'crossed';
     else if (r.failed) k = 'failed'; else if (['capacity', 'q', 'chasm', 'gate', 'price', 'competitor', 'p'].includes(top)) k = top === 'gate' ? 'chasm' : top;
     return t('head.' + k, { v: MC.vName(vMax).toLowerCase(), n: fmtN(r.active), p: fmtN(r.newFromP), year: r.round });
   }
@@ -440,6 +465,7 @@
       lines: [{ name: t('chart.adoption'), short: fmtPct(r.adoption, 2), color: 'var(--s4)', values: [0].concat(team.history.map((h) => h.adoption)) }] });
     const notes = [];
     if (r.adminNext && !r.admin) notes.push(`<p class="note warn">${esc(t('results.broke'))}</p>`);
+    if (r.crunchNext && !r.adminNext) notes.push(`<p class="note warn">${esc(t('results.crunch'))}</p>`);
     if (r.pendingFailure) notes.push(`<p class="note warn">${esc(t('results.failure'))}</p>`);
     if (r.trimmed) notes.push(`<p class="note warn">${esc(t('results.trimmed'))}</p>`);
     if (r.events.length) notes.push(`<p class="note">${esc(t('results.events'))} ${r.events.map((e) => esc(t('event.' + e.type + '.' + e.response))).join(' · ')}</p>`);
@@ -470,6 +496,8 @@
             <div class="stat"><span class="k">${esc(t('stat.cashEnd'))}</span><span class="v" style="${r.cashEnd < 0 ? 'color:var(--danger)' : ''}">${fmtK(r.cashEnd)}</span></div>
             <div class="stat"><span class="k">${esc(t('stat.unitCost'))}</span><span class="v">${fmtUSD(r.unitCost)}</span></div>
             <div class="stat"><span class="k">${esc(MC.term('wholeProduct'))}</span><span class="v">${r.wpV.map((x) => Math.round(x)).join(' · ')}</span><span class="d">${esc([0, 1, 2].map(MC.vShort).join(' · '))}</span></div>
+            ${MC.isUMKM() ? `<div class="stat"><span class="k">${esc(t('stat.receivables'))}</span><span class="v">${fmtK(r.receivablesNext || 0)}</span><span class="d">${esc(t('stat.receivablesNote'))}</span></div>
+            <div class="stat"><span class="k">${esc(t('budget.hours'))}</span><span class="v">${r.hours ? r.hours.needed + '/' + r.hours.available : '–'}</span><span class="d">${esc(t('stat.staff', { n: r.staffNext || 0 }))}</span></div>` : ''}
           </div></div>
           ${session.mode === 'multi' ? scoreboard() : ''}
           <div class="row"><div class="spacer"></div>${next}</div>
@@ -496,7 +524,7 @@
       return m;
     };
     const pctFmt = (x) => fmtPct(x, x !== 0 && Math.abs(x) < 0.1 ? 1 : 0);
-    const bass = E.bassCurve(0.03, 0.38, 1, R);
+    const bass = MC.isUMKM() ? E.bassCurve(0.008, 0.22, 1, R) : E.bassCurve(0.03, 0.38, 1, R);   // UMKM: the engine's own quarterly baseline
     const share = opts.shareOfMarket || 1;
     return [
       { id: 'DEB-1', t: t('deb.1.title'), c: MC.term('sCurve') + ' · ' + MC.term('bass'), q: t('deb.1.q'),
@@ -509,12 +537,12 @@
           { name: t('deb.2.q2'), color: 'var(--s2)', values: H.map((h) => h.newFromQ || 0) },
           { name: t('deb.2.backlog'), color: 'var(--s3)', values: H.map((h) => h.fromBacklog || 0) }] }) },
       { id: 'DEB-3', t: t('deb.3.title'), c: t('deb.3.concept'), q: t('deb.3.q'),
-        html: MC.chart(id('3'), { title: t('deb.3.title'), xs, yPct: true, yFmt: (x) => fmtPct(x, 2), marks: evMarks(1).filter((m) => m.label === t('mark.crossed')), lines: CATEGORIES.map((C, ci) => ({
+        html: MC.chart(id('3'), { title: t('deb.3.title'), xs, yPct: true, yFmt: (x) => fmtPct(x, 2), marks: evMarks(1).filter((m) => m.label === t('mark.crossed')), lines: E.CATEGORIES.map((C, ci) => ({
           name: MC.cName(ci), short: t('cat.' + C.id + '.short'), color: `var(--s${ci + 1})`, values: [0].concat(H.map((h) => h.penCat[ci])) })) }) },
       { id: 'DEB-4', t: t('deb.4.title'), c: MC.term('wholeProduct'), q: t('deb.4.q'),
         html: MC.chart(id('4'), { title: t('deb.4.title'), xs: xsY, yFmt: (x) => Math.round(x), yMax: 100, marks: evMarks(0),
           refs: [{ y: P.wpThreshold, label: t('deb.4.thr', { n: P.wpThreshold }) }, { y: E.wpThresholdFor(P, 2), label: t('deb.4.thrHome', { n: E.wpThresholdFor(P, 2) }), color: 'var(--ink-3)' }],
-          lines: VERTICALS.map((V, v) => ({ name: MC.vShort(v), color: `var(--s${v + 1})`, values: H.map((h) => (h.d && h.d.wpV ? h.d.wpV[v] : h.wpV[v])) })) }) },
+          lines: E.VERTICALS.map((V, v) => ({ name: MC.vShort(v), color: `var(--s${v + 1})`, values: H.map((h) => (h.d && h.d.wpV ? h.d.wpV[v] : h.wpV[v])) })) }) },
       { id: 'DEB-5', t: t('deb.5.title'), c: t('deb.5.concept'), q: t('deb.5.q'),
         html: MC.chart(id('5'), { title: t('deb.5.title'), xs: xsY, yFmt: fmtN, barMode: 'group', marks: evMarks(0).concat(H.filter((h) => h.failed).map((h) => ({ i: h.round - 1, label: t('mark.failure'), color: 'var(--danger)' }))), bars: [
           { name: t('stat.demand'), color: 'var(--s2)', values: H.map((h) => h.demand) }, { name: t('stat.capacity'), color: 'var(--s1)', values: H.map((h) => h.capacity) }] }) +
@@ -534,22 +562,23 @@
     const charts = MC.debriefCharts(team, { rounds: session.settings.rounds });
     const vertPen = last.penVert.map((p, x) => `<div class="stat"><span class="k">${esc(MC.vShort(x))}</span><span class="v">${fmtPct(p, 1)}</span></div>`).join('');
     const catPen = last.penCat.map((p, c) => `<div class="stat"><span class="k">${esc(MC.cName(c))}</span><span class="v">${fmtPct(p, 1)}</span></div>`).join('');
-    const rank = session.mode === 'multi' && v.market ? v.market.teams.map((x) => x.adoption[x.adoption.length - 1] || 0).filter((x) => x > last.adoption).length + 1 : null;
+    const rank = session.mode === 'multi' && v.market && last.health == null ? v.market.teams.map((x) => x.adoption[x.adoption.length - 1] || 0).filter((x) => x > last.adoption).length + 1 : null;
     let classChart = '';
     if (session.mode === 'multi' && v.market) {
       const xs = [t('common.start')].concat(H.map((h) => t('common.yShort', { n: h.round })));
       classChart = `<section class="card chart-card"><h3>${esc(t('deb.class.title'))}</h3><span class="tag theory concept">${esc(t('deb.class.concept'))}</span>
         ${MC.chart('dclass', { title: t('deb.class.title'), xs, yPct: true, yFmt: (x) => fmtPct(x, 2), lines: v.teams.map((tm) => { const mt = v.market.teams.find((x) => x.id === tm.id); return { name: MC.teamName(tm), short: MC.teamName(tm), color: MC.teamColor(tm), width: tm.id === team.id ? 3 : 1.5, values: [0].concat(mt ? mt.adoption : []) }; }) })}</section>`;
     }
-    const reflQ = [1, 2, 3].map((k) => t('refl.' + k));
+    const reflQ = (MC.isUMKM() ? [1, 2, 3, 4, 5] : [1, 2, 3]).map((k) => t('refl.' + k));
     return `<main class="wrap stack">${banners()}
       <div class="card" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:24px;align-items:center">
-        <div><p class="eyebrow">${esc(t('debrief.final', { team: MC.teamName(team) }))}</p><div class="bigscore">${fmtPct(last.adoption, 2)}</div>
-          <p class="muted">${esc(t('debrief.reached', { n: fmtN(last.active), m: fmtN(team.P.totalM) }))}</p>${rank ? `<p class="pill gold" style="margin-top:8px">${esc(t('debrief.rank', { r: rank, n: v.teams.length }))}</p>` : ''}</div>
+        <div><p class="eyebrow">${esc(t('debrief.final', { team: MC.teamName(team) }))}</p><div class="bigscore">${fmtPct(last.score != null ? last.score : last.adoption, 2)}</div>
+          <p class="muted">${esc(last.health != null ? t('debrief.reachedUmkm', { pct: fmtPct(last.adoption, 2), h: MC.fmtDec(last.health, 2) }) : t('debrief.reached', { n: fmtN(last.active), m: fmtN(team.P.totalM) }))}</p>${rank ? `<p class="pill gold" style="margin-top:8px">${esc(t('debrief.rank', { r: rank, n: v.teams.length }))}</p>` : ''}</div>
         <div class="lastyear">
           <div class="stat"><span class="k">${esc(t('debrief.stage'))}</span><span class="v">${esc(MC.stageName(last.stage))}</span></div>
           <div class="stat"><span class="k">${esc(t('debrief.chasm'))}</span><span class="v">${esc(last.chasmRound ? t('debrief.chasmYear', { n: last.chasmRound }) : t('debrief.notCrossed'))}</span></div>
           <div class="stat"><span class="k">${esc(t('stat.cashEnd'))}</span><span class="v">${fmtK(last.cashEnd)}</span></div>
+          ${last.health != null ? `<div class="stat"><span class="k">${esc(t('debrief.health'))}</span><span class="v">${MC.fmtDec(last.health, 2)}</span><span class="d">${esc(t('debrief.healthNote'))}</span></div>` : ''}
           <div class="stat"><span class="k">${esc(t('debrief.ownership'))}</span><span class="v">${fmtPct(team.state.ownership, 0)}</span></div>
         </div>
       </div>
@@ -566,7 +595,7 @@
       <section class="card stack"><h3>${esc(t('debrief.log'))}</h3><div class="tbl-wrap">${MC.decisionTable(team)}</div></section>
       <section class="card stack no-print"><h3>${esc(t('export.title'))}</h3><p class="muted small">${esc(t('export.teamBody'))}</p>
         <div class="row"><a class="btn glow" href="/api/sessions/${esc(session.id)}/export.csv?lang=${MC.lang}">${esc(t('export.csv'))}</a><button class="btn" data-act="print">${esc(t('export.pdf'))}</button>
-        ${session.kind === 'practice' ? `<button class="btn ghost" data-act="practice">${esc(t('debrief.again'))}</button>` : ''}</div></section>
+        ${session.kind === 'practice' ? `<button class="btn ghost" data-act="practice" data-edition="${esc(session.settings.edition || 'main')}">${esc(t('debrief.again'))}</button>` : ''}</div></section>
     </main>`;
   }
   MC.decisionTable = function (team) {
@@ -680,7 +709,8 @@
     if (!S.view || S.view.role !== 'player') return;
     if (el.dataset.slider) {
       const key = el.dataset.slider, max = +el.dataset.max, pos = +el.value / 1000;
-      let val = el.dataset.kind === 'price' ? Math.round(pos * max / 50) * 50 : Math.round(max * pos * pos);
+      const step = MC.isUMKM() ? 500 : 50;
+      let val = el.dataset.kind === 'price' ? Math.round(pos * max / step) * step : el.dataset.kind === 'count' ? Math.round(pos * max) : Math.round(max * pos * pos);
       if (el.dataset.kind === 'k' || el.dataset.kind === 'cap') val = val >= 1000 ? Math.round(val / 50) * 50 : Math.round(val / 10) * 10;
       if (el.dataset.kind === 'sites') val = Math.round(val / 100) * 100;
       setLocal(key, val);
@@ -691,7 +721,7 @@
       const key = el.dataset.lever, val = leverValue(el);
       setLocal(key, val);
       const sl = document.querySelector(`[data-slider="${key}"]`);
-      if (sl) { const max = +sl.dataset.max; sl.value = sl.dataset.kind === 'price' ? Math.round(MC.clamp(val / max, 0, 1) * 1000) : Math.round(Math.sqrt(MC.clamp(val / max, 0, 1)) * 1000); }
+      if (sl) { const max = +sl.dataset.max; sl.value = sl.dataset.kind === 'price' || sl.dataset.kind === 'count' ? Math.round(MC.clamp(val / max, 0, 1) * 1000) : Math.round(Math.sqrt(MC.clamp(val / max, 0, 1)) * 1000); }
       sendDraft(key, val, 300);
       MC.updateBudget();
     } else if (el.dataset.refl != null) {

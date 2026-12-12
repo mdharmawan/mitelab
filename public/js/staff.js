@@ -1,7 +1,7 @@
 /* Instructor and teaching-assistant console: lobby, live view, teams, class debrief, runs, staff. */
 (function () {
   'use strict';
-  const E = window.ChasmEngine;
+  const E = window.MC.E;   // the engine of the session or setup on screen (main or UMKM Edition)
   const MC = window.MC;
   const t = MC.t, esc = MC.esc, S = MC.S;
   const fmtN = (n) => MC.fmtN(n), fmtK = (k) => MC.fmtK(k), fmtPct = (x, d) => MC.fmtPct(x, d);
@@ -12,9 +12,10 @@
   function groupAmounts(d, P) {
     if (!d) return null;
     const ks = (g) => MC.GROUPS.find((x) => x.id === g).levers;
-    const sumOf = (g) => ks(g).reduce((s, k) => s + (k === 'price' || k === 'equity' || k === 'debt' ? 0 : k === 'trial' ? (d.trial ? P.trialCost : 0) : k === 'capacityAdd' ? (d.capacityAdd || 0) * P.capCost / 1000 : (d[k] || 0)), 0);
-    return ['prod', 'mkt', 'ops', 'eco'].map((g) => ({ g, k: sumOf(g) }));
+    const sumOf = (g) => ks(g).reduce((s, k) => s + (k === 'price' || k === 'equity' || k === 'debt' ? 0 : k === 'trial' ? (d.trial ? P.trialCost : 0) : k === 'capacityAdd' ? (d.capacityAdd || 0) * P.capCost / 1000 : k === 'hire' ? (d.hire || 0) * (P.hireCost || 0) : (d[k] || 0)), 0);
+    return spendGroups().map((g) => ({ g, k: sumOf(g) }));
   }
+  const spendGroups = () => MC.GROUPS.map((x) => x.id).filter((g) => g !== 'targeting');   // the UMKM Edition has no ecosystem group
   function splitBar(d, P) {
     const a = groupAmounts(d, P); if (!a) return '';
     const tot = a.reduce((s, x) => s + x.k, 0);
@@ -24,7 +25,7 @@
   }
   function splitLegend() {
     const col = { prod: 'var(--s3)', mkt: 'var(--s2)', ops: 'var(--s1)', eco: 'var(--s4)' };
-    return `<div class="legend">${['prod', 'mkt', 'ops', 'eco'].map((g) => `<span><i class="box" style="background:${col[g]}"></i>${esc(t('group.' + g))}</span>`).join('')}</div>`;
+    return `<div class="legend">${spendGroups().map((g) => `<span><i class="box" style="background:${col[g]}"></i>${esc(t('group.' + g))}</span>`).join('')}</div>`;
   }
   function alertsFor(team, session) {
     const out = [];
@@ -184,7 +185,7 @@
     if (!teams.some((x) => x.history.length)) return `<p class="muted">${esc(t('live.noRounds'))}</p>`;
     const n = Math.max(...teams.map((x) => x.history.length));
     const xs = [t('common.start')]; for (let i = 1; i <= n; i++) xs.push(t('common.yShort', { n: i }));
-    const bass = E.bassCurve(0.03, 0.38, 1, s.settings.rounds);
+    const bass = MC.isUMKM() ? E.bassCurve(0.008, 0.22, 1, s.settings.rounds) : E.bassCurve(0.03, 0.38, 1, s.settings.rounds);
     const marks = [];
     (teams[0].state.firedEvents || []).forEach((e) => { if (['competitor', 'regulation_fail', 'regulation_pass', 'boom', 'winter'].includes(e.type) && !marks.some((m) => m.i === e.round)) marks.push({ i: e.round, label: t('mark.' + e.type), color: 'var(--ink-3)' }); });
     const deb1 = MC.chart('cls1', { title: t('deb.class1.title'), xs, yPct: true, yFmt: (x) => fmtPct(x, 2), marks,

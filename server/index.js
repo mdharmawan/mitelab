@@ -17,12 +17,16 @@ const SUPER_ADMINS = String(process.env.INSTRUCTOR_EMAILS || '').split(',').map(
 const CONTACT = process.env.CONTACT_EMAIL || SUPER_ADMINS[0] || '';
 // Researchers download research exports (PRD Addendum B). Keep this to the research team, not class instructors (RES-10).
 const RESEARCHERS = String(process.env.RESEARCHER_EMAILS || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
-const ENGINE = engineInfo();
+const ENGINE = engineInfo('main');
+const ENGINE_UMKM = engineInfo('umkm');
+const ENGINES = { main: ENGINE, umkm: ENGINE_UMKM };
 if (!ENGINE.locked) console.warn(`[engine] shared/engine.js (${ENGINE.short}) does not match shared/engine.lock.json: research mode is disabled. Run npm test.`);
+if (!ENGINE_UMKM.locked) console.warn(`[engine] shared/engine-umkm.js (${ENGINE_UMKM.short}) does not match shared/engine-umkm.lock.json: research mode is disabled for the UMKM Edition.`);
+const engineBrief = (e) => ({ version: e.version, short: e.short, locked: e.locked });
 
 const store = makeStore();
-const game = new Game(store, { superAdmins: SUPER_ADMINS, engine: ENGINE, allowUnlockedEngine: process.env.ALLOW_UNLOCKED_ENGINE === '1' && process.env.NODE_ENV !== 'production' });
-const research = new Research(store, game, { researchers: RESEARCHERS, engine: ENGINE, secret: process.env.SESSION_SECRET || 'dev-secret-change-me' });
+const game = new Game(store, { superAdmins: SUPER_ADMINS, engine: ENGINE, engines: ENGINES, allowUnlockedEngine: process.env.ALLOW_UNLOCKED_ENGINE === '1' && process.env.NODE_ENV !== 'production' });
+const research = new Research(store, game, { researchers: RESEARCHERS, engine: ENGINE, engines: ENGINES, secret: process.env.SESSION_SECRET || 'dev-secret-change-me' });
 game.isResearcher = (email) => research.isResearcher(email);
 game.onResearchEvent = (s, email, name, payload) => research.serverEvent(s, email, name, payload);
 game.decorateView = (s, email, v) => { if (v.role === 'player') v.research = research.viewFor(s, email); };
@@ -55,7 +59,7 @@ const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
 
 // ---------- auth ----------
 app.get('/api/config', (req, res) => res.json({ googleClientId: auth.GOOGLE_CLIENT_ID, devLogin: auth.DEV_LOGIN, version: pkg.version, contact: CONTACT,
-  engine: { version: ENGINE.version, short: ENGINE.short, locked: ENGINE.locked } }));
+  engine: engineBrief(ENGINE), engines: { main: engineBrief(ENGINE), umkm: engineBrief(ENGINE_UMKM) } }));
 app.post('/api/auth/google', wrap(async (req, res) => {
   const u = await auth.verifyGoogle(String(req.body.credential || ''));
   auth.setCookie(res, u);
@@ -124,7 +128,7 @@ const requireResearcher = (req, res) => {
 };
 app.get('/api/research/sessions', wrap(async (req, res) => {
   if (!requireResearcher(req, res)) return;
-  res.json({ sessions: await research.listSessions(), engine: { version: ENGINE.version, short: ENGINE.short, locked: ENGINE.locked },
+  res.json({ sessions: await research.listSessions(), engine: engineBrief(ENGINE), engines: { main: engineBrief(ENGINE), umkm: engineBrief(ENGINE_UMKM) },
     survey: { version: require('../public/content/surveys.js').version, status: require('../public/content/surveys.js').status } });
 }));
 app.get('/api/research/export.zip', wrap(async (req, res) => {
@@ -142,7 +146,8 @@ app.get('/api/research/dictionary.csv', wrap(async (req, res) => {
   res.setHeader('Content-Disposition', 'attachment; filename="chasm-curve-data-dictionary.csv"');
   res.send('\ufeff' + require('./research').toCSV(require('./research-schema').dictionaryRows()));
 }));
-app.get('/healthz', (req, res) => res.json({ ok: true, store: store.kind, engine: ENGINE.version, engineLocked: ENGINE.locked }));
+app.get('/healthz', (req, res) => res.json({ ok: true, store: store.kind, engine: ENGINE.version, engineLocked: ENGINE.locked,
+  engineUmkm: ENGINE_UMKM.version, engineUmkmLocked: ENGINE_UMKM.locked }));
 
 // Single-page app: unknown paths serve the client
 app.get(/^\/(?!api\/|socket\.io\/).*/, (req, res) => res.sendFile(path.join(ROOT, 'public', 'index.html')));
@@ -215,7 +220,7 @@ io.on('connection', (socket) => {
 
   on('sessions:list', async () => ({ sessions: await sessionList(me.email) }));
   on('session:create', async ({ name, mode, settings }) => { const s = await game.createSession(me, { name, mode, settings }); await open(s.id); return { id: s.id, view: game.viewFor(s, me.email) }; });
-  on('practice:create', async ({ lang }) => { const s = await game.createPractice(me, lang); await open(s.id); return { id: s.id, view: game.viewFor(s, me.email) }; });
+  on('practice:create', async ({ lang, edition }) => { const s = await game.createPractice(me, lang, edition === 'umkm' ? 'umkm' : 'main'); await open(s.id); return { id: s.id, view: game.viewFor(s, me.email) }; });
   on('session:join', async ({ code }) => { const s = await game.join(me, code); await open(s.id); return { id: s.id, view: game.viewFor(s, me.email) }; });
   on('session:open', async ({ id }) => { const s = await open(id); return { view: game.viewFor(s, me.email) }; });
   on('session:leave', async () => { for (const r of socket.rooms) if (r !== socket.id) socket.leave(r); socket.data.sessionId = null; });
@@ -292,7 +297,7 @@ io.on('connection', (socket) => {
 
 async function main() {
   await store.init();
-  server.listen(PORT, () => console.log(`Chasm & Curve listening on :${PORT} (store: ${store.kind}, google: ${auth.GOOGLE_CLIENT_ID ? 'on' : 'off'}, dev login: ${auth.DEV_LOGIN ? 'on' : 'off'}, engine: ${ENGINE.version} ${ENGINE.locked ? 'locked' : 'UNLOCKED'}, researchers: ${RESEARCHERS.length})`));
+  server.listen(PORT, () => console.log(`Chasm & Curve listening on :${PORT} (store: ${store.kind}, google: ${auth.GOOGLE_CLIENT_ID ? 'on' : 'off'}, dev login: ${auth.DEV_LOGIN ? 'on' : 'off'}, engine: ${ENGINE.version} ${ENGINE.locked ? 'locked' : 'UNLOCKED'}, umkm engine: ${ENGINE_UMKM.version} ${ENGINE_UMKM.locked ? 'locked' : 'UNLOCKED'}, researchers: ${RESEARCHERS.length})`));
 }
 async function shutdown() { try { await game.flushAll(); await research.flush(); } finally { process.exit(0); } }
 process.on('SIGTERM', shutdown);

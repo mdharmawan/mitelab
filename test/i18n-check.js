@@ -4,6 +4,8 @@ const path = require('path');
 const en = require('../public/i18n/en.js');
 const id = require('../public/i18n/id.js');
 const E = require('../shared/engine.js');
+const U = require('../shared/engine-umkm.js');
+const UM = require('../public/i18n/umkm.js');   // UMKM Edition overrides (PRD Addendum A)
 const { COLS } = require('../server/export.js');
 
 const missingInId = Object.keys(en).filter((k) => !(k in id));
@@ -16,6 +18,14 @@ for (const f of fs.readdirSync(dir)) {
 }
 // keys built at runtime
 const dyn = [];
+const umkmOnly = [];   // runtime keys that exist only in the UMKM Edition text
+U.VERTICALS.forEach((v) => umkmOnly.push('vert.' + v.id, 'vert.' + v.id + '.short'));
+Object.keys(U.EVENT_RESPONSES).filter((ev) => !E.EVENT_RESPONSES[ev]).forEach((ev) => {
+  ['kicker', 'head', 'brief'].forEach((k) => umkmOnly.push(`event.${ev}.${k}`));
+  U.EVENT_RESPONSES[ev].forEach((o) => umkmOnly.push(`event.${ev}.${o.id}`, `event.${ev}.${o.id}.desc`));
+  umkmOnly.push('mark.' + ev);
+});
+umkmOnly.push('driver.crunch', 'driver.crunch.why', 'head.crunch', 'lever.hire', 'lever.hire.desc', 'refl.4', 'refl.5', 'term.ownerHours');
 E.VERTICALS.forEach((v) => dyn.push('vert.' + v.id, 'vert.' + v.id + '.short'));
 E.CATEGORIES.forEach((c) => dyn.push('cat.' + c.id, 'cat.' + c.id + '.short'));
 ['introduction', 'chasm', 'early_growth', 'tornado', 'maturity', 'administration'].forEach((s) => dyn.push('stage.' + s));
@@ -47,6 +57,7 @@ Object.keys(E.EVENT_RESPONSES).forEach((ev) => {
 ['self', 'instructor'].forEach((k) => dyn.push('assign.' + k, 'assign.' + k + '.desc'));
 ['off', 'random', 'boom', 'winter'].forEach((k) => dyn.push('funding.' + k));
 ['en', 'id'].forEach((k) => dyn.push('lang.' + k));
+['main', 'umkm'].forEach((k) => dyn.push('edition.' + k, 'edition.' + k + '.desc'));
 ['not_allowed', 'not_found', 'bad_code', 'not_instructor', 'instructor_assigns', 'game_started', 'no_teams', 'not_deciding', 'paused', 'submitted', 'no_target',
   'over_budget', 'captain_only', 'no_team', 'not_results', 'not_started', 'bad_email', 'bad_path', 'not_member', 'no_session', 'offline', 'timeout', 'server_error', 'signed_out', 'generic']
   .forEach((k) => dyn.push('err.' + k));
@@ -65,7 +76,8 @@ const gsrc = fs.readFileSync(path.join(__dirname, '../server/game.js'), 'utf8');
 for (const m of gsrc.matchAll(/fail\('([a-z_]+)'\)/g)) used.add('err.' + m[1]);
 
 used.delete('key');
-const missingInEn = Array.from(used).filter((k) => !(k in en)).sort();
+umkmOnly.forEach((k) => used.add(k));
+const missingInEn = Array.from(used).filter((k) => !(k in en) && !(k in UM.en)).sort();
 const unused = Object.keys(en).filter((k) => !used.has(k) && !k.startsWith('csv.') && !k.startsWith('home.title'));
 let bad = 0;
 if (missingInEn.length) { bad++; console.log('MISSING in en:', missingInEn.join(', ')); }
@@ -75,5 +87,15 @@ if (extraInId.length) { bad++; console.log('EXTRA in id:', extraInId.join(', '))
 const ph = (s) => (String(s).match(/\{\w+\}/g) || []).sort().join(',');
 const phDiff = Object.keys(en).filter((k) => k in id && ph(en[k]) !== ph(id[k]));
 if (phDiff.length) { bad++; console.log('PLACEHOLDER mismatch:', phDiff.join(', ')); }
+// UMKM Edition text: same keys in both languages, matching placeholders, and every runtime UMKM key present
+const umMissId = Object.keys(UM.en).filter((k) => !(k in UM.id)), umExtraId = Object.keys(UM.id).filter((k) => !(k in UM.en));
+if (umMissId.length || umExtraId.length) { bad++; console.log('UMKM text keys differ:', umMissId.concat(umExtraId).join(', ')); }
+const umPh = Object.keys(UM.en).filter((k) => k in UM.id && ph(UM.en[k]) !== ph(UM.id[k]));
+if (umPh.length) { bad++; console.log('UMKM PLACEHOLDER mismatch:', umPh.join(', ')); }
+// an override must not ask for placeholders the main text does not get
+const umVsMain = Object.keys(UM.en).filter((k) => k in en && ph(en[k]) !== ph(UM.en[k]) && !(ph(UM.en[k]) === '' || ph(UM.en[k]).split(',').every((x) => ph(en[k]).includes(x))));
+if (umVsMain.length) { bad++; console.log('UMKM override uses placeholders the main text lacks:', umVsMain.join(', ')); }
+const umMissing = umkmOnly.filter((k) => !(k in UM.en));
+if (umMissing.length) { bad++; console.log('MISSING in UMKM text:', umMissing.join(', ')); }
 console.log(`i18n: ${Object.keys(en).length} keys, ${used.size} referenced, unused ${unused.length}${unused.length ? ' (' + unused.slice(0, 25).join(', ') + ')' : ''}`);
 if (bad) process.exit(1); else console.log('i18n check passed');
