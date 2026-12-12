@@ -53,6 +53,12 @@ Object.keys(E.EVENT_RESPONSES).forEach((ev) => {
 ['about.param.p', 'about.param.q', 'about.param.chasm', 'about.param.wp', 'about.param.learning', 'about.param.lost', 'about.param.cash', 'about.param.capacity', 'about.param.market',
   'log.primary', 'log.price', 'log.rd', 'log.adsSales', 'log.refs', 'log.eco', 'log.capacity', 'log.raised', 'log.stage', 'mark.crossed', 'mark.failure', 'team.default'].forEach((k) => dyn.push(k));
 COLS.forEach((c) => dyn.push('csv.' + c));
+// research mode
+[1, 2, 3, 4, 5, 6, 7].forEach((k) => dyn.push('survey.likert.' + k));
+['student', 'practitioner', 'umkm', 'other'].forEach((k) => dyn.push('rgroup.' + k));
+['survey.preEyebrow', 'survey.postEyebrow', 'survey.preIntro', 'survey.postIntro', 'research.keepYes', 'research.withdraw', 'research.yes', 'research.no',
+  'research.nowYes', 'research.nowNo', 'research.thanksYes', 'research.thanksNo', 'survey.skipped', 'survey.thanks', 'setup.engineLocked', 'setup.engineUnlocked',
+  'err.research_off', 'err.no_consent', 'err.bad_answer', 'err.not_researcher'].forEach((k) => dyn.push(k));
 dyn.forEach((k) => used.add(k));
 // server error codes thrown by Game must have messages
 const gsrc = fs.readFileSync(path.join(__dirname, '../server/game.js'), 'utf8');

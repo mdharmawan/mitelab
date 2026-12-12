@@ -295,7 +295,7 @@
   document.addEventListener('click', (e) => {
     const t = e.target.closest('[data-act="toggle-table"]'); if (!t) return;
     const el = document.getElementById(t.dataset.target);
-    if (el) { el.hidden = !el.hidden; t.textContent = el.hidden ? MC.t('chart.showTable') : MC.t('chart.hideTable'); t.setAttribute('aria-expanded', String(!el.hidden)); }
+    if (el) { el.hidden = !el.hidden; t.textContent = el.hidden ? MC.t('chart.showTable') : MC.t('chart.hideTable'); t.setAttribute('aria-expanded', String(!el.hidden)); if (MC.rlog) MC.rlog('chart_table', { chart: t.dataset.target, open: !el.hidden }); }
   });
 
   // ---------------- small pieces ----------------
