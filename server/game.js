@@ -177,8 +177,8 @@ class Game {
   }
   async createPractice(user, lang, edition) {
     const settings = edition === 'umkm'
-      ? { edition: 'umkm', preset: 'standard', rounds: 8, seed: 4242, lang, timerMin: 0, competitor: { on: true, round: 6, vertical: 0 } }
-      : { preset: 'standard', rounds: 10, seed: 4242, lang, timerMin: 0, competitor: { on: true, round: 6, vertical: 1 }, regulation: { on: true, round: 4 }, funding: { mode: 'random' } };
+      ? { edition: 'umkm', preset: 'standard', rounds: 12, seed: 4242, lang, timerMin: 0, competitor: { on: true, round: 6, vertical: 0 } }
+      : { preset: 'standard', rounds: 12, seed: 4242, lang, timerMin: 0, competitor: { on: true, round: 6, vertical: 1 }, regulation: { on: true, round: 4 }, funding: { mode: 'random' } };
     const s = await this._create(user, { name: '', mode: 'single', settings, kind: 'practice' });
     this.addPlayer(s, user, s.teams[0].id);
     this.startGame(s, user.email, true);

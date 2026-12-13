@@ -152,11 +152,11 @@ async function main() {
 
   // UMKM practice run
   const pr = await game.createPractice(A, 'id', 'umkm');
-  assert.strictEqual(pr.settings.edition, 'umkm'); assert.strictEqual(pr.settings.rounds, 8);
+  assert.strictEqual(pr.settings.edition, 'umkm'); assert.strictEqual(pr.settings.rounds, 12);
   assert.strictEqual(game.viewFor(pr, A.email).myTeam.P.startCash, U.BASE.startCash);
-  // and the main practice run is unchanged
+  // and the main practice run: 12 years, main engine
   const pm = await game.createPractice(B, 'en');
-  assert.strictEqual(pm.settings.edition, 'main'); assert.strictEqual(game.viewFor(pm, B.email).myTeam.P.startCash, E.BASE.startCash);
+  assert.strictEqual(pm.settings.edition, 'main'); assert.strictEqual(pm.settings.rounds, 12); assert.strictEqual(game.viewFor(pm, B.email).myTeam.P.startCash, E.BASE.startCash);
 
   await new Promise((r) => setTimeout(r, 400));
   for (const id of game.saveTimers.keys()) clearTimeout(game.saveTimers.get(id));

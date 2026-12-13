@@ -52,7 +52,7 @@
     'home.studentsEyebrow': 'Mahasiswa', 'home.joinTitle': 'Bergabung ke sesi kelas', 'home.joinBody': 'Masukkan kode enam karakter dari instruktur Anda.',
     'home.code': 'Kode sesi', 'home.joinButton': 'Gabung ke sesi',
     'home.practiceEyebrow': 'Latihan', 'home.practiceTitle': 'Permainan latihan',
-    'home.practiceBody': 'Bermain sendiri di tingkat Standar, 10 tahun, keempat peristiwa aktif. Cocok untuk tugas rumah atau sebelum kelas.',
+    'home.practiceBody': 'Bermain sendiri di tingkat Standar, 12 tahun, keempat peristiwa aktif. Cocok untuk tugas rumah atau sebelum kelas.',
     'home.practiceButton': 'Mulai permainan latihan', 'home.practiceRow': 'Hanya Anda',
     'home.instructorsEyebrow': 'Instruktur', 'home.createTitle': 'Jalankan sesi kelas',
     'home.createBody': 'Atur tingkat kesulitan, jumlah putaran, peristiwa, dan tim. Anda mendapat kode yang menempatkan semua tim di pasar yang sama.',
