@@ -52,7 +52,7 @@
     'home.studentsEyebrow': 'Students', 'home.joinTitle': 'Join a class session', 'home.joinBody': 'Enter the six-character code from your instructor.',
     'home.code': 'Session code', 'home.joinButton': 'Join session',
     'home.practiceEyebrow': 'Practice', 'home.practiceTitle': 'Practice run',
-    'home.practiceBody': 'Play alone at Standard difficulty, 10 years, all four events. Good for homework or before class.',
+    'home.practiceBody': 'Play alone at Standard difficulty, 12 years, all four events. Good for homework or before class.',
     'home.practiceButton': 'Start a practice run', 'home.practiceRow': 'Just you',
     'home.instructorsEyebrow': 'Instructors', 'home.createTitle': 'Run a class session',
     'home.createBody': 'Set difficulty, rounds, events and teams. You get a code that puts every team in the same market.',
